@@ -1,0 +1,327 @@
+/*
+ * JavaScript del navegador: conecta el formulario y el listado con la API.
+ *
+ * Partes:
+ *   1. Referencias a la pantalla y estado
+ *   2. Comunicación con la API (Ajax con fetch)
+ *   3. Formulario: validación y errores por campo
+ *   4. Listado: dibujar los registros y el paginado
+ *   5. Buscador
+ *   6. Tema claro / oscuro
+ *   7. Aviso flotante (toast)
+ *
+ * Regla de seguridad: todo lo que viene de la base se muestra con textContent,
+ * nunca con innerHTML, para que un nombre como "<script>" se vea como texto
+ * y no se ejecute (protección contra XSS).
+ */
+(function () {
+  'use strict';
+
+  const V = window.Validadores; // reglas compartidas con el servidor (validators.js)
+
+  // -------------------------------------------------------------------------
+  // 1. Referencias a la pantalla y estado
+  // -------------------------------------------------------------------------
+
+  const $ = (id) => document.getElementById(id);
+
+  const form = $('form');
+  const campos = { nombre: $('nombre'), email: $('email'), telefono: $('telefono') };
+  const validadores = { nombre: V.validarNombre, email: V.validarEmail, telefono: V.validarTelefono };
+  const errorGeneral = $('error-general');
+  const btnGuardar = $('btn-guardar');
+
+  const lista = $('lista');
+  const listaVacia = $('lista-vacia');
+  const total = $('total');
+  const buscar = $('buscar');
+  const btnAnterior = $('btn-anterior');
+  const btnSiguiente = $('btn-siguiente');
+  const paginadoInfo = $('paginado-info');
+
+  const estado = {
+    pagina: 1,
+    paginas: 1,
+    busqueda: '',
+    pedido: 0, // número del último pedido del listado, para descartar respuestas viejas
+  };
+
+  // -------------------------------------------------------------------------
+  // 2. Comunicación con la API
+  // -------------------------------------------------------------------------
+
+  // Hace el pedido y devuelve { ok, status, datos }. Si no hay conexión,
+  // devuelve un error general en vez de romper la pantalla.
+  async function pedir(url, opciones) {
+    try {
+      const res = await fetch(url, opciones);
+      const datos = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, datos };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        datos: { errores: { general: 'No se pudo conectar con el servidor. Revisá tu conexión.' } },
+      };
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. Formulario
+  // -------------------------------------------------------------------------
+
+  function mostrarError(campo, mensaje) {
+    const input = campos[campo];
+    const caja = $('error-' + campo);
+    if (mensaje) {
+      input.classList.add('is-invalid');
+      input.classList.remove('is-valid');
+      input.setAttribute('aria-invalid', 'true');
+      caja.textContent = mensaje;
+    } else {
+      input.classList.remove('is-invalid');
+      input.removeAttribute('aria-invalid');
+      caja.textContent = '';
+    }
+  }
+
+  function mostrarErrorGeneral(mensaje) {
+    errorGeneral.textContent = mensaje || '';
+    errorGeneral.hidden = !mensaje;
+  }
+
+  // Valida un campo y marca el resultado. Devuelve true si está bien.
+  function validarCampo(campo) {
+    const { error } = validadores[campo](campos[campo].value);
+    mostrarError(campo, error);
+    // El check verde solo si el campo tiene algo escrito y es válido.
+    campos[campo].classList.toggle('is-valid', !error && campos[campo].value.trim() !== '');
+    return !error;
+  }
+
+  // Valida al salir del campo y, si ya tenía un error, también mientras escribe,
+  // así el mensaje desaparece apenas se corrige.
+  Object.keys(campos).forEach((campo) => {
+    campos[campo].addEventListener('blur', () => validarCampo(campo));
+    campos[campo].addEventListener('input', () => {
+      if (campos[campo].classList.contains('is-invalid')) validarCampo(campo);
+    });
+  });
+
+  function ocupado(si) {
+    btnGuardar.disabled = si;
+    btnGuardar.querySelector('.boton-guardar__spinner').hidden = !si;
+    btnGuardar.querySelector('.boton-guardar__texto').textContent = si ? 'Guardando...' : 'Guardar contacto';
+  }
+
+  form.addEventListener('submit', async (evento) => {
+    evento.preventDefault(); // sin esto el navegador recarga la página
+    mostrarErrorGeneral('');
+
+    // Se validan los tres campos (no se corta en el primero) para mostrar todos los errores juntos.
+    const validos = Object.keys(campos).map(validarCampo);
+    if (validos.includes(false)) {
+      const primero = Object.keys(campos).find((c) => campos[c].classList.contains('is-invalid'));
+      campos[primero].focus();
+      return;
+    }
+
+    ocupado(true);
+    const { ok, datos } = await pedir('/api/personas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nombre: campos.nombre.value,
+        email: campos.email.value,
+        telefono: campos.telefono.value,
+      }),
+    });
+    ocupado(false);
+
+    if (!ok) {
+      // Errores del servidor (por ejemplo, email repetido). Los datos del
+      // formulario no se tocan, así el usuario solo corrige lo que falló.
+      const errores = (datos && datos.errores) || { general: 'Ocurrió un error inesperado.' };
+      Object.keys(campos).forEach((c) => mostrarError(c, errores[c]));
+      mostrarErrorGeneral(errores.general);
+      const primero = Object.keys(campos).find((c) => errores[c]);
+      if (primero) campos[primero].focus();
+      return;
+    }
+
+    // Guardado: se limpia el formulario y se vuelve a la primera página sin
+    // filtro, para que el registro nuevo aparezca primero en la lista.
+    form.reset();
+    Object.keys(campos).forEach((c) => {
+      mostrarError(c, null);
+      campos[c].classList.remove('is-valid');
+    });
+    campos.nombre.focus();
+    avisar('Contacto guardado');
+
+    buscar.value = '';
+    estado.busqueda = '';
+    await cargarLista(1, datos.persona.id);
+  });
+
+  // -------------------------------------------------------------------------
+  // 4. Listado
+  // -------------------------------------------------------------------------
+
+  // Iniciales para el círculo: "María Núñez" -> "MN".
+  function iniciales(nombre) {
+    const partes = nombre.trim().split(/\s+/);
+    const letras = partes.length > 1 ? partes[0][0] + partes[partes.length - 1][0] : partes[0].slice(0, 2);
+    return letras.toUpperCase();
+  }
+
+  // Color del círculo derivado del nombre: la misma persona siempre tiene el mismo color.
+  function colorDe(texto) {
+    let hash = 0;
+    for (const letra of texto) hash = (hash * 31 + letra.charCodeAt(0)) % 360;
+    return 'hsl(' + hash + ', 55%, 45%)';
+  }
+
+  const formatoFecha = new Intl.DateTimeFormat('es-UY', { dateStyle: 'short', timeStyle: 'short' });
+
+  // Crea un elemento con una clase y un texto (siempre con textContent).
+  function crear(etiqueta, clase, texto) {
+    const el = document.createElement(etiqueta);
+    if (clase) el.className = clase;
+    if (texto !== undefined) el.textContent = texto;
+    return el;
+  }
+
+  function crearItem(persona, esNuevo) {
+    const item = crear('div', 'item' + (esNuevo ? ' item--nuevo' : ''));
+
+    const avatar = crear('div', 'item__avatar', iniciales(persona.nombre));
+    avatar.style.background = colorDe(persona.nombre);
+    avatar.setAttribute('aria-hidden', 'true');
+
+    const cuerpo = crear('div', 'item__cuerpo');
+    cuerpo.append(crear('div', 'item__nombre', persona.nombre));
+    cuerpo.append(crear('div', 'item__detalle', persona.email));
+    if (persona.telefono) cuerpo.append(crear('div', 'item__detalle', persona.telefono));
+
+    const fecha = new Date(persona.creadoEn);
+    const cuando = crear('time', 'item__fecha', formatoFecha.format(fecha));
+    cuando.dateTime = persona.creadoEn;
+
+    item.append(avatar, cuerpo, cuando);
+    return item;
+  }
+
+  function dibujarLista(respuesta, idNuevo) {
+    lista.replaceChildren(...respuesta.items.map((p) => crearItem(p, p.id === idNuevo)));
+
+    total.textContent = respuesta.total;
+    estado.pagina = respuesta.pagina;
+    estado.paginas = respuesta.paginas;
+
+    if (respuesta.items.length === 0) {
+      listaVacia.textContent = estado.busqueda
+        ? 'No hay resultados para "' + estado.busqueda + '".'
+        : 'Todavía no hay contactos. Cargá el primero.';
+      listaVacia.hidden = false;
+    } else {
+      listaVacia.hidden = true;
+    }
+
+    const desde = respuesta.total === 0 ? 0 : (respuesta.pagina - 1) * respuesta.porPagina + 1;
+    const hasta = (respuesta.pagina - 1) * respuesta.porPagina + respuesta.items.length;
+    paginadoInfo.textContent =
+      'Página ' + respuesta.pagina + ' de ' + respuesta.paginas + ' · ' + desde + '–' + hasta + ' de ' + respuesta.total;
+    btnAnterior.disabled = respuesta.pagina <= 1;
+    btnSiguiente.disabled = respuesta.pagina >= respuesta.paginas;
+  }
+
+  async function cargarLista(pagina, idNuevo) {
+    const numero = ++estado.pedido;
+    lista.setAttribute('aria-busy', 'true');
+
+    const parametros = new URLSearchParams({ page: pagina });
+    if (estado.busqueda) parametros.set('q', estado.busqueda);
+    const { ok, datos } = await pedir('/api/personas?' + parametros);
+
+    // Si mientras tanto se hizo otro pedido (por ejemplo, se siguió escribiendo
+    // en el buscador), esta respuesta ya no sirve y se descarta.
+    if (numero !== estado.pedido) return;
+    lista.setAttribute('aria-busy', 'false');
+
+    if (!ok) {
+      listaVacia.textContent = 'No se pudo cargar el listado. Probá de nuevo en un momento.';
+      listaVacia.hidden = false;
+      return;
+    }
+    dibujarLista(datos, idNuevo);
+  }
+
+  btnAnterior.addEventListener('click', () => cargarLista(estado.pagina - 1));
+  btnSiguiente.addEventListener('click', () => cargarLista(estado.pagina + 1));
+
+  // -------------------------------------------------------------------------
+  // 5. Buscador
+  // -------------------------------------------------------------------------
+
+  // Espera 300 ms desde la última tecla antes de pedir al servidor (debounce),
+  // para no hacer un pedido por cada letra.
+  let esperaBusqueda;
+  buscar.addEventListener('input', () => {
+    clearTimeout(esperaBusqueda);
+    esperaBusqueda = setTimeout(() => {
+      estado.busqueda = buscar.value.trim();
+      cargarLista(1);
+    }, 300);
+  });
+
+  // -------------------------------------------------------------------------
+  // 6. Tema claro / oscuro
+  // -------------------------------------------------------------------------
+
+  const btnTema = $('btn-tema');
+  const textoTema = $('btn-tema-texto');
+
+  function aplicarTema(tema) {
+    document.documentElement.setAttribute('data-bs-theme', tema);
+    textoTema.textContent = tema === 'dark' ? 'Modo claro' : 'Modo oscuro';
+  }
+
+  function leerTemaGuardado() {
+    try {
+      return localStorage.getItem('tema');
+    } catch (err) {
+      return null; // algunos navegadores bloquean localStorage en modo privado
+    }
+  }
+
+  const temaInicial =
+    leerTemaGuardado() || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  aplicarTema(temaInicial);
+
+  btnTema.addEventListener('click', () => {
+    const nuevo = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+    aplicarTema(nuevo);
+    try {
+      localStorage.setItem('tema', nuevo);
+    } catch (err) {
+      /* sin localStorage el tema funciona igual, solo no se recuerda */
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 7. Aviso flotante
+  // -------------------------------------------------------------------------
+
+  const toast = $('toast');
+  let esperaToast;
+  function avisar(mensaje) {
+    toast.textContent = mensaje;
+    toast.hidden = false;
+    clearTimeout(esperaToast);
+    esperaToast = setTimeout(() => (toast.hidden = true), 2500);
+  }
+
+  // Arranque: se carga la primera página.
+  cargarLista(1);
+})();
