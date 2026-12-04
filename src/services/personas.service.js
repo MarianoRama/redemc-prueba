@@ -93,4 +93,16 @@ async function verificarDisponibilidad({ email, telefono }) {
   return buscarDuplicados({ email: datos.email || null, telefono: datos.telefono || null });
 }
 
-module.exports = { listar, crear, verificarDisponibilidad, POR_PAGINA };
+// Para la reconexión del tiempo real: lo registrado después del último aviso
+// que recibió el navegador. Si se perdió demasiado, no se manda todo: se avisa
+// que está incompleto y el navegador vuelve a pedir el listado.
+const MAX_RECUPERAR = 100;
+
+async function registradasDespuesDe(id) {
+  const filas = await repositorio.listarDespuesDe(id, MAX_RECUPERAR + 1);
+  return { personas: filas.slice(0, MAX_RECUPERAR).map(serializar), incompleto: filas.length > MAX_RECUPERAR };
+}
+
+const ultimoId = () => repositorio.idMaximo();
+
+module.exports = { listar, crear, verificarDisponibilidad, registradasDespuesDe, ultimoId, POR_PAGINA };

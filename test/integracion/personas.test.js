@@ -182,13 +182,18 @@ describe('disponibilidad (consulta previa al guardado)', () => {
 });
 
 describe('sincronización en tiempo real (SSE)', () => {
-  // Abre la conexión SSE y junta los eventos "persona-creada" que lleguen.
-  async function escuchar(cliente) {
+  // Abre la conexión SSE y junta lo que llegue: en "recibidos" las personas de
+  // los eventos "persona-creada", y en "mensajes" todos, con su tipo e id.
+  async function escuchar(cliente, { cabeceras = {}, consulta = '' } = {}) {
     const control = new AbortController();
-    const res = await fetch(entorno.url() + '/api/personas/eventos' + (cliente ? '?cliente=' + cliente : ''), {
+    const parametros = new URLSearchParams(consulta);
+    if (cliente) parametros.set('cliente', cliente);
+    const res = await fetch(entorno.url() + '/api/personas/eventos?' + parametros, {
       signal: control.signal,
+      headers: cabeceras,
     });
     const recibidos = [];
+    const mensajes = [];
     const lector = res.body.getReader();
     const decodificador = new TextDecoder();
     let pendiente = '';
@@ -202,15 +207,21 @@ describe('sincronización en tiempo real (SSE)', () => {
           while ((fin = pendiente.indexOf('\n\n')) >= 0) {
             const bloque = pendiente.slice(0, fin);
             pendiente = pendiente.slice(fin + 2);
-            const data = bloque.split('\n').find((l) => l.startsWith('data: '));
-            if (bloque.includes('event: persona-creada') && data) recibidos.push(JSON.parse(data.slice(6)));
+            const lineas = bloque.split('\n');
+            const campo = (nombre) => {
+              const linea = lineas.find((l) => l.startsWith(nombre + ': '));
+              return linea ? linea.slice(nombre.length + 2) : null;
+            };
+            const data = campo('data');
+            if (campo('event') === 'persona-creada' && data) recibidos.push(JSON.parse(data));
+            if (campo('event')) mensajes.push({ tipo: campo('event'), id: campo('id'), datos: data && JSON.parse(data) });
           }
         }
       } catch (err) {
         /* conexión cerrada por la prueba */
       }
     })();
-    return { res, recibidos, cerrar: () => control.abort() };
+    return { res, recibidos, mensajes, cerrar: () => control.abort() };
   }
 
   const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -247,6 +258,75 @@ describe('sincronización en tiempo real (SSE)', () => {
     assert.equal(otra.recibidos.length, 1);
     propia.cerrar();
     otra.cerrar();
+  });
+
+  test('al conectarse, el servidor marca desde qué id arranca', async () => {
+    const { cuerpo } = await crear(ana);
+    const conexion = await escuchar('pestana-nueva-1');
+    await esperar(200);
+    assert.deepEqual(conexion.mensajes[0], { tipo: 'conectado', id: String(cuerpo.persona.id), datos: {} });
+    conexion.cerrar();
+  });
+
+  test('cada aviso lleva el id de la persona', async () => {
+    const conexion = await escuchar();
+    const { cuerpo } = await crear(ana);
+    await esperar(200);
+    const aviso = conexion.mensajes.find((m) => m.tipo === 'persona-creada');
+    assert.equal(aviso.id, String(cuerpo.persona.id));
+    conexion.cerrar();
+  });
+
+  test('al reconectar con Last-Event-ID recupera lo registrado mientras estuvo desconectado', async () => {
+    const { cuerpo: primero } = await crear(ana);
+    // "Desconectado": se registran dos personas sin nadie escuchando.
+    const { cuerpo: b } = await crear({ nombre: 'Bruno Silva', email: 'bruno@ejemplo.com' });
+    const { cuerpo: c } = await crear({ nombre: 'Carla Ruiz', email: 'carla@ejemplo.com' });
+
+    const conexion = await escuchar('pestana-vuelve-1', { cabeceras: { 'Last-Event-ID': String(primero.persona.id) } });
+    await esperar(200);
+    assert.deepEqual(conexion.recibidos, [b.persona, c.persona]); // en orden y sin repetir el que ya tenía
+    assert.ok(!conexion.mensajes.some((m) => m.tipo === 'conectado'));
+
+    // Y sigue recibiendo lo nuevo.
+    const { cuerpo: d } = await crear({ nombre: 'Diego Paz', email: 'diego@ejemplo.com' });
+    await esperar(200);
+    assert.deepEqual(conexion.recibidos.at(-1), d.persona);
+    conexion.cerrar();
+  });
+
+  test('también recupera con ?ultimo= (conexión nueva tras un rechazo)', async () => {
+    const { cuerpo: primero } = await crear(ana);
+    const { cuerpo: b } = await crear({ nombre: 'Bruno Silva', email: 'bruno@ejemplo.com' });
+    const conexion = await escuchar(null, { consulta: 'ultimo=' + primero.persona.id });
+    await esperar(200);
+    assert.deepEqual(conexion.recibidos, [b.persona]);
+    conexion.cerrar();
+  });
+
+  test('si se perdieron más de 100, pide resincronizar en vez de mandarlos todos', async () => {
+    const valores = [];
+    for (let i = 0; i < 102; i++) valores.push(['Lote', 'lote' + i + '@ejemplo.com']);
+    await entorno.pool().query('INSERT INTO personas (nombre, email) VALUES ?', [valores]);
+
+    const conexion = await escuchar(null, { cabeceras: { 'Last-Event-ID': '0' } });
+    await esperar(300);
+    assert.equal(conexion.recibidos.length, 0);
+    const aviso = conexion.mensajes.find((m) => m.tipo === 'resincronizar');
+    assert.ok(aviso);
+    assert.equal(aviso.id, '102');
+    conexion.cerrar();
+  });
+
+  test('un Last-Event-ID inválido se toma como conexión nueva', async () => {
+    await crear(ana);
+    for (const valor of ['abc', '-1', '1e9', '99999999999']) {
+      const conexion = await escuchar(null, { cabeceras: { 'Last-Event-ID': valor } });
+      await esperar(150);
+      assert.equal(conexion.mensajes[0].tipo, 'conectado', valor);
+      assert.equal(conexion.recibidos.length, 0);
+      conexion.cerrar();
+    }
   });
 
   test('un alta rechazada no genera aviso', async () => {

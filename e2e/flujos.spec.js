@@ -282,6 +282,24 @@ test.describe('tiempo real (SSE)', () => {
     await mia.close();
   });
 
+  test('si pierdo la conexión, al volver recupero lo que se registró mientras tanto', async ({ browser, request }) => {
+    const contexto = await browser.newContext();
+    const pagina = await contexto.newPage();
+    await pagina.goto('/');
+    await expect(pagina.locator('.item').first()).toBeVisible();
+    await pagina.waitForTimeout(500); // que la conexión SSE quede abierta
+
+    await contexto.setOffline(true);
+    await pagina.waitForTimeout(500);
+    const nombre = 'Offline ' + marca();
+    await crearPorApi(request, { nombre, email: marca() + '@ejemplo.com' });
+    await contexto.setOffline(false);
+
+    // EventSource reconecta solo (a los 3 s) y el servidor reenvía lo perdido.
+    await expect(pagina.locator('.item').first().locator('.item__nombre')).toHaveText(nombre, { timeout: 15000 });
+    await contexto.close();
+  });
+
   test('si estoy en otra página, no mueve la lista y muestra un aviso', async ({ browser, request }) => {
     // Asegura al menos 2 páginas.
     const grupo = marca();

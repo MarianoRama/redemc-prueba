@@ -269,6 +269,7 @@
     campos.nombre.focus();
     avisar('Contacto guardado');
 
+    conocidos.add(datos.persona.id); // si llega de nuevo por SSE (al reconectar), se ignora
     quitarFiltros();
     await cargarLista(1, datos.persona.id);
   });
@@ -536,15 +537,41 @@
     return true;
   }
 
+  // Ids que esta pestaña ya conoce: los que dio de alta y los que ya llegaron
+  // por SSE. Al reconectar, el servidor puede mandar alguno de nuevo; se ignora.
+  const conocidos = new Set();
+
+  // Si llegan varios seguidos (por ejemplo, al reconectar), la página 1 se
+  // vuelve a pedir una sola vez.
+  let esperaRecarga;
+  function recargarPrimera(idNuevo) {
+    clearTimeout(esperaRecarga);
+    esperaRecarga = setTimeout(() => cargarLista(1, idNuevo), 150);
+  }
+
+  function mostrarAvisoNuevos(texto) {
+    avisoNuevosTexto.textContent = texto;
+    avisoNuevos.hidden = false;
+  }
+
   function alRecibirPersona(evento) {
     const persona = JSON.parse(evento.data);
+    if (conocidos.has(persona.id)) return;
+    conocidos.add(persona.id);
+
     if (estado.pagina === 1 && coincide(persona)) {
-      cargarLista(1, persona.id);
+      recargarPrimera(persona.id);
       return;
     }
     nuevos++;
-    avisoNuevosTexto.textContent = nuevos === 1 ? 'Hay 1 contacto nuevo' : 'Hay ' + nuevos + ' contactos nuevos';
-    avisoNuevos.hidden = false;
+    mostrarAvisoNuevos(nuevos === 1 ? 'Hay 1 contacto nuevo' : 'Hay ' + nuevos + ' contactos nuevos');
+  }
+
+  // Se perdieron demasiados mientras estaba desconectado para mandarlos uno por
+  // uno: en la página 1 se vuelve a pedir; en otra, se avisa sin número.
+  function alResincronizar() {
+    if (estado.pagina === 1) recargarPrimera();
+    else mostrarAvisoNuevos('Hay contactos nuevos');
   }
 
   $('aviso-nuevos-ver').addEventListener('click', () => {
@@ -552,11 +579,34 @@
     cargarLista(1);
   });
 
-  if (window.EventSource) {
-    // EventSource reconecta solo si se corta la conexión.
-    const fuente = new EventSource('/api/personas/eventos?cliente=' + encodeURIComponent(CLIENTE));
-    fuente.addEventListener('persona-creada', alRecibirPersona);
+  // Si se corta la conexión, EventSource reconecta solo y le manda al servidor
+  // el último id recibido (cabecera Last-Event-ID), y el servidor reenvía lo que
+  // se perdió. Si el servidor rechaza la conexión (por ejemplo, reinicio con
+  // error), EventSource se da por vencido: ahí se abre una nueva a los 5 s,
+  // pasando ese último id a mano.
+  let ultimoEventoId = null;
+  function conectarEventos() {
+    const parametros = new URLSearchParams({ cliente: CLIENTE });
+    if (ultimoEventoId !== null) parametros.set('ultimo', ultimoEventoId);
+    const fuente = new EventSource('/api/personas/eventos?' + parametros);
+    const recordarId = (evento) => {
+      if (evento.lastEventId) ultimoEventoId = evento.lastEventId;
+    };
+    fuente.addEventListener('conectado', recordarId);
+    fuente.addEventListener('persona-creada', (evento) => {
+      recordarId(evento);
+      alRecibirPersona(evento);
+    });
+    fuente.addEventListener('resincronizar', (evento) => {
+      recordarId(evento);
+      alResincronizar();
+    });
+    fuente.addEventListener('error', () => {
+      if (fuente.readyState === EventSource.CLOSED) setTimeout(conectarEventos, 5000);
+    });
   }
+
+  if (window.EventSource) conectarEventos();
 
   // Arranque: se carga la primera página.
   cargarLista(1);
