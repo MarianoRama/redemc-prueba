@@ -7,6 +7,7 @@ const { cabeceras } = require('./middlewares/seguridad');
 const { noEncontrado, manejarErrores } = require('./middlewares/errores');
 const personasRoutes = require('./routes/personas.routes');
 const saludRoutes = require('./routes/salud.routes');
+const eventosRoutes = require('./routes/eventos.routes');
 
 const raiz = path.join(__dirname, '..');
 
@@ -23,6 +24,7 @@ app.use('/vendor/bootstrap', express.static(path.join(raiz, 'node_modules', 'boo
 app.use(express.static(path.join(raiz, 'public')));
 
 app.use('/health', saludRoutes);
+app.use('/api/personas/eventos', eventosRoutes);
 app.use('/api/personas', personasRoutes);
 app.use('/api', noEncontrado);
 app.use(manejarErrores);

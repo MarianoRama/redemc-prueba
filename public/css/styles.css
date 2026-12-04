@@ -251,6 +251,29 @@ body {
   }
 }
 
+/* Aviso de contactos nuevos registrados por otros (SSE) */
+.aviso-nuevos {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--acento) 12%, transparent);
+  font-size: 0.9rem;
+  font-weight: 600;
+  animation: aparecer 0.25s ease-out;
+}
+.aviso-nuevos[hidden] {
+  display: none;
+}
+.aviso-nuevos__boton {
+  padding: 0 0.25rem;
+  font-weight: 600;
+  color: var(--acento);
+}
+
 .lista-vacia {
   color: var(--texto-suave);
   text-align: center;

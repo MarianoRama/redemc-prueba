@@ -150,6 +150,83 @@ describe('disponibilidad (consulta previa al guardado)', () => {
   });
 });
 
+describe('sincronización en tiempo real (SSE)', () => {
+  // Abre la conexión SSE y junta los eventos "persona-creada" que lleguen.
+  async function escuchar(cliente) {
+    const control = new AbortController();
+    const res = await fetch(entorno.url() + '/api/personas/eventos' + (cliente ? '?cliente=' + cliente : ''), {
+      signal: control.signal,
+    });
+    const recibidos = [];
+    const lector = res.body.getReader();
+    const decodificador = new TextDecoder();
+    let pendiente = '';
+    (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await lector.read();
+          if (done) break;
+          pendiente += decodificador.decode(value, { stream: true });
+          let fin;
+          while ((fin = pendiente.indexOf('\n\n')) >= 0) {
+            const bloque = pendiente.slice(0, fin);
+            pendiente = pendiente.slice(fin + 2);
+            const data = bloque.split('\n').find((l) => l.startsWith('data: '));
+            if (bloque.includes('event: persona-creada') && data) recibidos.push(JSON.parse(data.slice(6)));
+          }
+        }
+      } catch (err) {
+        /* conexión cerrada por la prueba */
+      }
+    })();
+    return { res, recibidos, cerrar: () => control.abort() };
+  }
+
+  const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  test('responde como text/event-stream', async () => {
+    const conexion = await escuchar();
+    assert.equal(conexion.res.status, 200);
+    assert.match(conexion.res.headers.get('content-type'), /^text\/event-stream/);
+    conexion.cerrar();
+  });
+
+  test('avisa a los demás navegadores conectados cuando se registra una persona', async () => {
+    const a = await escuchar('pestana-a-123');
+    const b = await escuchar('pestana-b-456');
+    const { cuerpo } = await crear(ana);
+    await esperar(200);
+    assert.deepEqual(a.recibidos, [cuerpo.persona]);
+    assert.deepEqual(b.recibidos, [cuerpo.persona]);
+    a.cerrar();
+    b.cerrar();
+  });
+
+  test('no le manda el aviso a la pestaña que hizo el alta', async () => {
+    const propia = await escuchar('pestana-propia-1');
+    const otra = await escuchar('pestana-otra-22');
+    const res = await fetch(entorno.url() + '/api/personas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Cliente-Id': 'pestana-propia-1' },
+      body: JSON.stringify(ana),
+    });
+    assert.equal(res.status, 201);
+    await esperar(200);
+    assert.equal(propia.recibidos.length, 0);
+    assert.equal(otra.recibidos.length, 1);
+    propia.cerrar();
+    otra.cerrar();
+  });
+
+  test('un alta rechazada no genera aviso', async () => {
+    const conexion = await escuchar();
+    await crear({ nombre: '', email: 'mal' });
+    await esperar(200);
+    assert.equal(conexion.recibidos.length, 0);
+    conexion.cerrar();
+  });
+});
+
 describe('listado y paginado', () => {
   test('lista vacía: una página, sin registros', async () => {
     const { cuerpo } = await listar();

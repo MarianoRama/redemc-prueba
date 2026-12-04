@@ -8,7 +8,7 @@ async function listar(req, res) {
 }
 
 async function crear(req, res) {
-  const persona = await servicio.crear(req.body);
+  const persona = await servicio.crear(req.body, { origen: req.get('X-Cliente-Id') || null });
   res.status(201).json({ persona });
 }
 

@@ -5,6 +5,7 @@
 const repositorio = require('../repositories/personas.repository');
 const { validarPersona, validarEmail, validarTelefono } = require('../../public/js/validators');
 const { ErrorValidacion } = require('../errores');
+const eventos = require('../eventos');
 
 const POR_PAGINA = 8; // máximo de registros visibles por página
 const MENSAJES_DUPLICADO = {
@@ -49,8 +50,9 @@ async function buscarDuplicados({ email, telefono }) {
 }
 
 // Alta: valida con las mismas reglas que el navegador, controla duplicados y
-// guarda. Lanza ErrorValidacion si algo no cumple.
-async function crear(datos) {
+// guarda. Lanza ErrorValidacion si algo no cumple. Al terminar avisa por el
+// canal de eventos; "origen" identifica a la pestaña que la hizo.
+async function crear(datos, { origen = null } = {}) {
   const { valores, errores } = validarPersona(datos);
   if (Object.keys(errores).length > 0) throw new ErrorValidacion(errores);
 
@@ -70,7 +72,9 @@ async function crear(datos) {
     throw err;
   }
 
-  return serializar(await repositorio.obtenerPorId(id));
+  const persona = serializar(await repositorio.obtenerPorId(id));
+  eventos.emit('persona-creada', { persona, origen });
+  return persona;
 }
 
 // Consulta previa al guardado: ¿el email o el teléfono ya están registrados?

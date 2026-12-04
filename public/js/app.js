@@ -9,6 +9,7 @@
  *   5. Buscador
  *   6. Tema claro / oscuro
  *   7. Aviso flotante (toast)
+ *   8. Sincronización en tiempo real (SSE)
  *
  * Regla de seguridad: todo lo que viene de la base se muestra con textContent,
  * nunca con innerHTML, para que un nombre como "<script>" se vea como texto
@@ -38,6 +39,13 @@
   const btnAnterior = $('btn-anterior');
   const btnSiguiente = $('btn-siguiente');
   const paginadoInfo = $('paginado-info');
+
+  // Identificador de esta pestaña: viaja en cada alta para que el servidor no le
+  // reenvíe por SSE su propio registro (ya lo dibuja al recibir la respuesta).
+  const CLIENTE =
+    window.crypto && crypto.randomUUID
+      ? crypto.randomUUID()
+      : 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
   const estado = {
     pagina: 1,
@@ -198,7 +206,7 @@
     ocupado(true);
     const { ok, datos } = await pedir('/api/personas', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Cliente-Id': CLIENTE },
       body: JSON.stringify({
         nombre: campos.nombre.value,
         email: campos.email.value,
@@ -292,6 +300,8 @@
     total.textContent = respuesta.total;
     estado.pagina = respuesta.pagina;
     estado.paginas = respuesta.paginas;
+    // En la página 1 sin filtro ya se ve todo lo nuevo: el aviso sobra.
+    if (estado.pagina === 1 && !estado.busqueda) ocultarAvisoNuevos();
 
     if (respuesta.items.length === 0) {
       listaVacia.textContent = estado.busqueda
@@ -394,6 +404,59 @@
     toast.hidden = false;
     clearTimeout(esperaToast);
     esperaToast = setTimeout(() => (toast.hidden = true), 2500);
+  }
+
+  // -------------------------------------------------------------------------
+  // 8. Sincronización en tiempo real (SSE)
+  // -------------------------------------------------------------------------
+
+  // Cuando otra persona registra un contacto, el servidor avisa por SSE.
+  // - Si estoy en la página 1 y lo nuevo entra en lo que estoy mirando (sin
+  //   filtro, o con un filtro que coincide), la lista se actualiza sola.
+  // - Si estoy en otra página o buscando otra cosa, NO se mueve la lista debajo
+  //   mío: aparece un aviso "Hay N contactos nuevos · Ver".
+  const avisoNuevos = $('aviso-nuevos');
+  const avisoNuevosTexto = $('aviso-nuevos-texto');
+  let nuevos = 0;
+
+  function ocultarAvisoNuevos() {
+    nuevos = 0;
+    avisoNuevos.hidden = true;
+  }
+
+  // Misma idea que la búsqueda del servidor: sin distinguir mayúsculas ni tildes.
+  const normalizar = (texto) =>
+    String(texto || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '') // saca las tildes
+      .toLowerCase();
+
+  function coincide(persona, busqueda) {
+    const buscado = normalizar(busqueda);
+    return [persona.nombre, persona.email, persona.telefono].some((campo) => normalizar(campo).includes(buscado));
+  }
+
+  function alRecibirPersona(evento) {
+    const persona = JSON.parse(evento.data);
+    if (estado.pagina === 1 && (!estado.busqueda || coincide(persona, estado.busqueda))) {
+      cargarLista(1, persona.id);
+      return;
+    }
+    nuevos++;
+    avisoNuevosTexto.textContent = nuevos === 1 ? 'Hay 1 contacto nuevo' : 'Hay ' + nuevos + ' contactos nuevos';
+    avisoNuevos.hidden = false;
+  }
+
+  $('aviso-nuevos-ver').addEventListener('click', () => {
+    buscar.value = '';
+    estado.busqueda = '';
+    cargarLista(1);
+  });
+
+  if (window.EventSource) {
+    // EventSource reconecta solo si se corta la conexión.
+    const fuente = new EventSource('/api/personas/eventos?cliente=' + encodeURIComponent(CLIENTE));
+    fuente.addEventListener('persona-creada', alRecibirPersona);
   }
 
   // Arranque: se carga la primera página.
