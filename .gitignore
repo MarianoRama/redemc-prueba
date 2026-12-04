@@ -1,0 +1,17 @@
+# Dependencias (se instalan con npm install)
+node_modules/
+
+# Variables de entorno con credenciales: nunca se suben
+.env
+.env.*
+!.env.example
+
+# Logs y archivos del sistema
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editores
+.vscode/
+.idea/

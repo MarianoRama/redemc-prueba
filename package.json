@@ -1,0 +1,23 @@
+{
+  "name": "redemc-prueba",
+  "version": "1.0.0",
+  "description": "Prueba de desarrollo web para redEMC: formulario con validaciones, guardado por Ajax en MySQL y listado paginado.",
+  "main": "server.js",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "bootstrap": "^5.3.3",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "mysql2": "^3.26.1"
+  }
+}
