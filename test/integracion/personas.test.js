@@ -63,6 +63,23 @@ describe('alta de personas', () => {
     assert.equal(status, 422);
     assert.ok(cuerpo.errores.nombre);
   });
+
+  test('un teléfono que no es texto (número, booleano, objeto) se rechaza, no se guarda como vacío', async () => {
+    for (const telefono of [97680102, true, false, 0, {}, ['097680102']]) {
+      const { status, cuerpo } = await crear({ nombre: 'Ana Pérez', email: 'tipo@ejemplo.com', telefono });
+      assert.equal(status, 422, JSON.stringify(telefono));
+      assert.ok(cuerpo.errores.telefono);
+    }
+    assert.equal((await listar()).cuerpo.total, 0);
+  });
+
+  test('un nombre con tabulación o salto de línea se rechaza', async () => {
+    for (const nombre of ['Ana\tPérez', 'Ana\nPérez']) {
+      const { status, cuerpo } = await crear({ nombre, email: 'tab@ejemplo.com' });
+      assert.equal(status, 422);
+      assert.ok(cuerpo.errores.nombre);
+    }
+  });
 });
 
 describe('duplicados', () => {

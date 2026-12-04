@@ -14,8 +14,14 @@ test('nombre: acepta letras, espacios, tildes y ñ', () => {
 });
 
 test('nombre: es obligatorio y solo espacios cuenta como vacío', () => {
-  for (const nombre of ['', '   ', '\t', undefined, null]) {
+  for (const nombre of ['', '   ', undefined, null]) {
     assert.equal(validarNombre(nombre).error, 'El nombre es obligatorio.');
+  }
+});
+
+test('nombre: solo acepta el espacio común, no tabulaciones ni saltos de línea', () => {
+  for (const nombre of ['Ana\tPérez', 'Ana\nPérez', 'Ana\r\nPérez', '\tAna', 'Ana\n', '\t', 'Ana Pérez']) {
+    assert.equal(validarNombre(nombre).error, 'El nombre solo puede contener letras y espacios.', JSON.stringify(nombre));
   }
 });
 
@@ -69,6 +75,14 @@ test('teléfono: es opcional (vacío es válido y se guarda como null)', () => {
     const r = validarTelefono(telefono);
     assert.ok(esValido(r));
     assert.equal(r.valor, null);
+  }
+});
+
+test('teléfono: un valor que no es texto es un error, no un teléfono vacío', () => {
+  for (const telefono of [97680102, 0, true, false, {}, [], ['097680102'], NaN]) {
+    const r = validarTelefono(telefono);
+    assert.ok(!esValido(r), String(telefono));
+    assert.match(r.error, /9 dígitos/);
   }
 });
 

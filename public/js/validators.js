@@ -33,8 +33,10 @@
   }
 
   function validarNombre(entrada) {
-    // Se juntan los espacios repetidos; un nombre de solo espacios queda vacío.
-    const valor = texto(entrada).replace(/\s+/g, ' ').trim();
+    // Se juntan los espacios repetidos y se recortan los de los bordes; un
+    // nombre de solo espacios queda vacío. Solo el espacio común: no se usa \s
+    // porque también incluye tabulaciones y saltos de línea, que la letra no permite.
+    const valor = texto(entrada).replace(/ +/g, ' ').replace(/^ | $/g, '');
     if (valor === '') return { valor, error: 'El nombre es obligatorio.' };
     if (valor.length > MAX_NOMBRE) {
       return { valor, error: 'El nombre no puede superar los ' + MAX_NOMBRE + ' caracteres.' };
@@ -57,9 +59,12 @@
   function validarTelefono(entrada) {
     // Sin trim(): la letra pide "sin espacios", así que un espacio al principio o
     // al final es un error que se informa, no algo que se corrige en silencio.
-    const valor = texto(entrada);
-    if (valor === '') return { valor: null, error: null }; // es opcional
-    if (!RE_TELEFONO.test(valor)) {
+    // Vacío, null o ausente: es opcional. Cualquier otro tipo (un número, true,
+    // un objeto) es un error, no un teléfono vacío: si no, se aceptaría sin
+    // teléfono algo que el usuario sí mandó.
+    if (entrada === undefined || entrada === null || entrada === '') return { valor: null, error: null };
+    const valor = entrada;
+    if (typeof valor !== 'string' || !RE_TELEFONO.test(valor)) {
       return {
         valor,
         error: 'El celular debe tener 9 dígitos y empezar con 09, sin espacios ni guiones (ej: 097680102).',
