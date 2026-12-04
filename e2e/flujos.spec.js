@@ -56,6 +56,29 @@ test.describe('formulario', () => {
     await page.getByLabel('Teléfono').blur();
     await expect(page.locator('#error-telefono')).toHaveText(/9 dígitos/);
   });
+
+  test('mientras guarda, los campos no se pueden editar', async ({ page }) => {
+    let liberar;
+    const retenida = new Promise((resolve) => (liberar = resolve));
+    await page.route('**/api/personas', async (ruta) => {
+      if (ruta.request().method() === 'POST') await retenida;
+      await ruta.continue();
+    });
+
+    await page.goto('/');
+    await page.getByLabel('Nombre').fill('Ana ' + marca());
+    await page.getByLabel('Email').fill(marca() + '@ejemplo.com');
+    await page.getByRole('button', { name: 'Guardar contacto' }).click();
+
+    await expect(page.getByRole('button', { name: 'Guardando...' })).toBeDisabled();
+    for (const campo of ['Nombre', 'Email', 'Teléfono']) await expect(page.getByLabel(campo)).not.toBeEditable();
+
+    liberar();
+    await expect(page.getByRole('status').filter({ hasText: 'Contacto guardado' })).toBeVisible();
+    for (const campo of ['Nombre', 'Email', 'Teléfono']) await expect(page.getByLabel(campo)).toBeEditable();
+    await expect(page.getByLabel('Nombre')).toHaveValue('');
+    await page.unroute('**/api/personas');
+  });
 });
 
 test.describe('duplicados y sugerencias', () => {

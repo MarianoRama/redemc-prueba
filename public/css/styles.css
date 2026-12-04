@@ -357,3 +357,9 @@ body {
     animation: none;
   }
 }
+
+/* Mientras se guarda, los campos quedan de solo lectura (ver ocupado() en app.js). */
+#form .form-control[readonly] {
+  opacity: 0.7;
+  cursor: progress;
+}

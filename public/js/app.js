@@ -201,7 +201,15 @@
     campos.email.focus();
   });
 
+  // Mientras se guarda, los campos quedan de solo lectura: si el usuario
+  // siguiera escribiendo, lo nuevo se perdería al limpiar el formulario después
+  // del guardado. Se usa readOnly y no disabled para que el texto se siga
+  // leyendo bien y el foco no salte.
   function ocupado(si) {
+    Object.values(campos).forEach((campo) => (campo.readOnly = si));
+    $('sugerencia-usar').disabled = si;
+    $('sugerencia-ignorar').disabled = si;
+    form.setAttribute('aria-busy', String(si));
     btnGuardar.disabled = si;
     btnGuardar.querySelector('.boton-guardar__spinner').hidden = !si;
     btnGuardar.querySelector('.boton-guardar__texto').textContent = si ? 'Guardando...' : 'Guardar contacto';
