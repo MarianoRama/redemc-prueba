@@ -354,3 +354,294 @@ test.describe('tiempo real (SSE)', () => {
     await expect(page.locator('#paginado-info')).toHaveText('Sin registros');
   });
 });
+
+// --- Editar y eliminar --------------------------------------------------------
+const { editarPorApi, eliminarPorApi } = require('./ayuda');
+
+// Fila de una persona en el listado, por su id.
+const fila = (pagina, persona) => pagina.locator('.item[data-id="' + persona.id + '"]');
+
+test.describe('editar contacto', () => {
+  test('carga el contacto en el formulario y guarda sin recargar, en el mismo lugar', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Editar ' + marca(), email: marca() + '@ejemplo.com' });
+    const otra = await crearPorApi(request, { nombre: 'Encima ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await page.evaluate(() => (window.sinRecargar = true));
+    const posicion = await page.locator('.item').evaluateAll((items, id) => items.findIndex((i) => i.dataset.id === String(id)), persona.id);
+
+    await fila(page, persona).getByRole('button', { name: 'Editar ' + persona.nombre }).click();
+    await expect(page.locator('#titulo-form')).toHaveText('Editar contacto');
+    await expect(page.locator('#btn-guardar')).toHaveText('Guardar cambios');
+    await expect(page.locator('#btn-cancelar-edicion')).toBeVisible();
+    await expect(page.getByLabel('Nombre')).toHaveValue(persona.nombre);
+    await expect(page.getByLabel('Email')).toHaveValue(persona.email);
+    await expect(fila(page, persona)).toHaveClass(/item--editando/);
+
+    const nuevoNombre = 'Editado ' + marca();
+    const telefono = celular();
+    await page.getByLabel('Nombre').fill(nuevoNombre);
+    await page.getByLabel('Teléfono').fill(telefono);
+    await page.locator('#btn-guardar').click();
+
+    await expect(page.getByRole('status').filter({ hasText: 'Contacto actualizado' })).toBeVisible();
+    await expect(fila(page, persona).locator('.item__nombre')).toHaveText(nuevoNombre);
+    await expect(fila(page, persona)).toContainText(telefono);
+    const posicionDespues = await page.locator('.item').evaluateAll((items, id) => items.findIndex((i) => i.dataset.id === String(id)), persona.id);
+    expect(posicionDespues).toBe(posicion);
+    await expect(fila(page, otra)).toBeVisible();
+    // Vuelve al modo alta.
+    await expect(page.locator('#titulo-form')).toHaveText('Nuevo contacto');
+    await expect(page.locator('#btn-guardar')).toHaveText('Guardar contacto');
+    await expect(page.locator('#btn-cancelar-edicion')).toBeHidden();
+    await expect(page.getByLabel('Nombre')).toHaveValue('');
+    expect(await page.evaluate(() => window.sinRecargar)).toBe(true);
+  });
+
+  test('Cancelar vuelve al modo alta sin guardar nada', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Cancelar ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await fila(page, persona).locator('[data-accion="editar"]').click();
+    await page.getByLabel('Nombre').fill('Otro Nombre');
+    await page.locator('#btn-cancelar-edicion').click();
+
+    await expect(page.locator('#titulo-form')).toHaveText('Nuevo contacto');
+    await expect(page.getByLabel('Nombre')).toHaveValue('');
+    await expect(fila(page, persona)).not.toHaveClass(/item--editando/);
+    await expect(fila(page, persona).locator('.item__nombre')).toHaveText(persona.nombre);
+  });
+
+  test('su propio email no cuenta como repetido, el de otro contacto sí', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Propio ' + marca(), email: marca() + '@ejemplo.com' });
+    const otra = await crearPorApi(request, { nombre: 'Ajeno ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await fila(page, persona).locator('[data-accion="editar"]').click();
+
+    await page.getByLabel('Email').fill(persona.email.toUpperCase());
+    await expect(page.getByLabel('Email')).toHaveClass(/is-valid/);
+    await expect(page.locator('#error-email')).toHaveText('');
+
+    await page.getByLabel('Email').fill(otra.email);
+    await expect(page.locator('#error-email')).toHaveText('Ese email ya está registrado.');
+    await page.locator('#btn-guardar').click();
+    await expect(page.locator('#error-email')).toHaveText('Ese email ya está registrado.');
+    await expect(page.locator('#titulo-form')).toHaveText('Editar contacto');
+  });
+
+  test('si otra persona lo modifica mientras edito, avisa y no pisa sus cambios', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Choque ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await page.waitForTimeout(500); // que la conexión SSE quede abierta
+    await fila(page, persona).locator('[data-accion="editar"]').click();
+    await page.getByLabel('Nombre').fill('Mi Version');
+
+    const nombreAjeno = 'Ajeno ' + marca();
+    await editarPorApi(request, persona, { nombre: nombreAjeno });
+    await expect(page.locator('#aviso-edicion')).toBeVisible();
+    await expect(page.locator('#aviso-edicion-texto')).toHaveText('Otra persona modificó este contacto.');
+
+    // Guardar igual: el servidor responde 409 y se cargan los datos actuales.
+    await page.locator('#btn-guardar').click();
+    await expect(page.locator('#error-general')).toContainText('Otra persona modificó este contacto');
+    await expect(page.getByLabel('Nombre')).toHaveValue(nombreAjeno);
+    await expect(page.locator('#titulo-form')).toHaveText('Editar contacto');
+
+    // Con la versión actualizada, el segundo intento se guarda.
+    await page.getByLabel('Nombre').fill('Mi Version');
+    await page.locator('#btn-guardar').click();
+    await expect(page.getByRole('status').filter({ hasText: 'Contacto actualizado' })).toBeVisible();
+    await expect(fila(page, persona).locator('.item__nombre')).toHaveText('Mi Version');
+  });
+
+  test('"Cargar datos nuevos" trae lo que guardó la otra persona', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Recargar ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await page.waitForTimeout(500);
+    await fila(page, persona).locator('[data-accion="editar"]').click();
+
+    const email = marca() + '@ejemplo.com';
+    await editarPorApi(request, persona, { email });
+    await page.locator('#aviso-edicion-cargar').click();
+    await expect(page.getByLabel('Email')).toHaveValue(email);
+    await expect(page.locator('#aviso-edicion')).toBeHidden();
+  });
+
+  test('si otra persona lo elimina mientras edito, sale del modo edición con un aviso', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Borrado ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await page.waitForTimeout(500);
+    await fila(page, persona).locator('[data-accion="editar"]').click();
+    await eliminarPorApi(request, persona);
+
+    await expect(page.locator('#toast')).toContainText('Este contacto fue eliminado por otra persona.');
+    await expect(page.locator('#titulo-form')).toHaveText('Nuevo contacto');
+    await expect(fila(page, persona)).toHaveCount(0);
+  });
+
+  test('si se eliminó antes de que llegue el aviso, al guardar informa que ya no existe', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Tarde ' + marca(), email: marca() + '@ejemplo.com' });
+    // Sin tiempo real, para que el aviso del borrado no llegue antes de guardar.
+    await page.route('**/api/personas/eventos*', (ruta) => ruta.abort());
+    await page.goto('/');
+    await fila(page, persona).locator('[data-accion="editar"]').click();
+    await eliminarPorApi(request, persona);
+
+    await page.locator('#btn-guardar').click();
+    await expect(page.locator('#toast')).toContainText('ya no existe');
+    await expect(page.locator('#titulo-form')).toHaveText('Nuevo contacto');
+  });
+});
+
+test.describe('eliminar contacto', () => {
+  test('pide confirmación con el nombre y Cancelar no borra', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Confirmar ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await fila(page, persona).getByRole('button', { name: 'Eliminar ' + persona.nombre }).click();
+
+    const dialogo = page.locator('#dialogo-eliminar');
+    await expect(dialogo).toBeVisible();
+    await expect(page.locator('#dialogo-eliminar-nombre')).toHaveText(persona.nombre);
+    await expect(page.locator('#dialogo-eliminar-cancelar')).toBeFocused();
+    await page.locator('#dialogo-eliminar-cancelar').click();
+    await expect(dialogo).toBeHidden();
+    await expect(fila(page, persona)).toBeVisible();
+
+    // Esc también cierra sin borrar.
+    await fila(page, persona).locator('[data-accion="eliminar"]').click();
+    await expect(dialogo).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toBeHidden();
+    await expect(fila(page, persona)).toBeVisible();
+  });
+
+  test('confirmar borra sin recargar y actualiza el contador', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Borrar ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await page.evaluate(() => (window.sinRecargar = true));
+    await expect(fila(page, persona)).toBeVisible();
+    const totalAntes = Number(await page.locator('#total').textContent());
+
+    await fila(page, persona).locator('[data-accion="eliminar"]').click();
+    await page.locator('#dialogo-eliminar-confirmar').click();
+
+    await expect(page.locator('#dialogo-eliminar')).toBeHidden();
+    await expect(page.getByRole('status').filter({ hasText: 'Contacto eliminado' })).toBeVisible();
+    await expect(fila(page, persona)).toHaveCount(0);
+    await expect(page.locator('#total')).toHaveText(String(totalAntes - 1));
+    expect(await page.evaluate(() => window.sinRecargar)).toBe(true);
+
+    // El email queda libre para un alta nueva.
+    await crearPorApi(request, { nombre: 'Reuso ' + marca(), email: persona.email });
+  });
+
+  test('borrar el único contacto de la última página vuelve a la anterior', async ({ page, request }) => {
+    const grupo = marca();
+    const creadas = [];
+    for (let i = 0; i < 9; i++) creadas.push(await crearPorApi(request, { nombre: 'Pagina ' + grupo, email: grupo + i + '@ejemplo.com' }));
+    await page.goto('/');
+    await page.getByLabel('Buscar en el listado').fill(grupo);
+    await expect(page.locator('#paginado-info')).toHaveText(/^Página 1 de 2 ·/);
+    await page.getByRole('button', { name: 'Siguiente' }).click();
+    await expect(page.locator('#paginado-info')).toHaveText(/^Página 2 de 2 ·/);
+    await expect(page.locator('.item')).toHaveCount(1);
+
+    await page.locator('.item [data-accion="eliminar"]').click();
+    await page.locator('#dialogo-eliminar-confirmar').click();
+
+    await expect(page.locator('#paginado-info')).toHaveText(/^Página 1 de 1 ·/);
+    await expect(page.locator('.item')).toHaveCount(8);
+    await expect(page.locator('#total')).toHaveText('8');
+  });
+
+  test('si otra persona ya lo eliminó, avisa en vez de dar error', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Doble ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await page.route('**/api/personas/eventos*', (ruta) => ruta.abort()); // que el aviso no llegue antes
+    await page.reload();
+    await fila(page, persona).locator('[data-accion="eliminar"]').click();
+    await eliminarPorApi(request, persona);
+    await page.locator('#dialogo-eliminar-confirmar').click();
+
+    await expect(page.locator('#toast')).toContainText('Ese contacto ya había sido eliminado.');
+    await expect(fila(page, persona)).toHaveCount(0);
+  });
+
+  test('si otra persona le cambió el nombre, pide confirmar de nuevo con el nombre actual', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Viejo ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await page.route('**/api/personas/eventos*', (ruta) => ruta.abort());
+    await page.reload();
+    await fila(page, persona).locator('[data-accion="eliminar"]').click();
+    const nuevoNombre = 'Nuevo ' + marca();
+    await editarPorApi(request, persona, { nombre: nuevoNombre });
+
+    await page.locator('#dialogo-eliminar-confirmar').click();
+    await expect(page.locator('#dialogo-eliminar-error')).toContainText('Confirmá de nuevo');
+    await expect(page.locator('#dialogo-eliminar-nombre')).toHaveText(nuevoNombre);
+    await page.locator('#dialogo-eliminar-confirmar').click();
+    await expect(page.getByRole('status').filter({ hasText: 'Contacto eliminado' })).toBeVisible();
+    await expect(fila(page, persona)).toHaveCount(0);
+  });
+
+  test('borrar el contacto que se está editando sale del modo edición', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Mismo ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await fila(page, persona).locator('[data-accion="editar"]').click();
+    await expect(page.locator('#titulo-form')).toHaveText('Editar contacto');
+    await fila(page, persona).locator('[data-accion="eliminar"]').click();
+    await page.locator('#dialogo-eliminar-confirmar').click();
+    await expect(page.locator('#titulo-form')).toHaveText('Nuevo contacto');
+    await expect(page.getByLabel('Nombre')).toHaveValue('');
+  });
+});
+
+test.describe('editar y eliminar en tiempo real', () => {
+  test('lo que edita y borra otra persona se refleja sin recargar', async ({ page, request }) => {
+    const editada = await crearPorApi(request, { nombre: 'Vivo ' + marca(), email: marca() + '@ejemplo.com' });
+    const borrada = await crearPorApi(request, { nombre: 'Chau ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await page.evaluate(() => (window.sinRecargar = true));
+    await expect(fila(page, borrada)).toBeVisible();
+    await page.waitForTimeout(500);
+
+    const nombre = 'Cambiado ' + marca();
+    await editarPorApi(request, editada, { nombre });
+    await expect(fila(page, editada).locator('.item__nombre')).toHaveText(nombre);
+
+    await eliminarPorApi(request, borrada);
+    await expect(fila(page, borrada)).toHaveCount(0);
+    expect(await page.evaluate(() => window.sinRecargar)).toBe(true);
+  });
+
+  test('si pierdo la conexión, al volver recupero las ediciones y borrados', async ({ browser, request }) => {
+    const editada = await crearPorApi(request, { nombre: 'Lejos ' + marca(), email: marca() + '@ejemplo.com' });
+    const borrada = await crearPorApi(request, { nombre: 'Ido ' + marca(), email: marca() + '@ejemplo.com' });
+    const contexto = await browser.newContext();
+    const pagina = await contexto.newPage();
+    await pagina.goto('/');
+    await expect(fila(pagina, borrada)).toBeVisible();
+    await pagina.waitForTimeout(500);
+
+    await contexto.setOffline(true);
+    await pagina.waitForTimeout(500);
+    const nombre = 'Recuperado ' + marca();
+    await editarPorApi(request, editada, { nombre });
+    await eliminarPorApi(request, borrada);
+    await contexto.setOffline(false);
+
+    await expect(fila(pagina, editada).locator('.item__nombre')).toHaveText(nombre, { timeout: 15000 });
+    await expect(fila(pagina, borrada)).toHaveCount(0, { timeout: 15000 });
+    await contexto.close();
+  });
+
+  test('los botones de cada fila tienen un área cómoda para tocar', async ({ page, request }) => {
+    const persona = await crearPorApi(request, { nombre: 'Tocar ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    for (const accion of ['editar', 'eliminar']) {
+      const caja = await fila(page, persona).locator('[data-accion="' + accion + '"]').boundingBox();
+      expect(caja.width).toBeGreaterThanOrEqual(page.viewportSize().width < 768 ? 44 : 32);
+      expect(caja.height).toBeGreaterThanOrEqual(page.viewportSize().width < 768 ? 44 : 32);
+    }
+    const anchoDocumento = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(anchoDocumento).toBeLessThanOrEqual(page.viewportSize().width);
+  });
+});

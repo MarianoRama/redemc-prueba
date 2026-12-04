@@ -13,6 +13,7 @@ delete process.env.MYSQLDATABASE;
 process.env.DB_NAME = BASE;
 process.env.LIMITE_ALTAS_POR_MINUTO = '100000';
 process.env.LIMITE_CONSULTAS_POR_MINUTO = '100000';
+process.env.LIMITE_CAMBIOS_POR_MINUTO = '100000';
 
 (async () => {
   const admin = await mysql.createConnection({

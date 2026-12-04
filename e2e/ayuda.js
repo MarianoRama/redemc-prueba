@@ -23,4 +23,18 @@ async function crearPorApi(request, datos) {
   return (await res.json()).persona;
 }
 
-module.exports = { marca, celular, crearPorApi };
+// Edición directa por la API, como si la hiciera otra persona. Devuelve la
+// persona con la versión nueva.
+async function editarPorApi(request, persona, cambios) {
+  const datos = { nombre: persona.nombre, email: persona.email, telefono: persona.telefono || '', version: persona.version, ...cambios };
+  const res = await request.put('/api/personas/' + persona.id, { data: datos });
+  if (res.status() !== 200) throw new Error('No se pudo editar: ' + (await res.text()));
+  return (await res.json()).persona;
+}
+
+async function eliminarPorApi(request, persona) {
+  const res = await request.delete('/api/personas/' + persona.id);
+  if (res.status() !== 204) throw new Error('No se pudo eliminar: ' + res.status());
+}
+
+module.exports = { marca, celular, crearPorApi, editarPorApi, eliminarPorApi };
