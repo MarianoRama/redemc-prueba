@@ -24,4 +24,14 @@ const limitarAltas = rateLimit({
   message: { errores: { general: 'Demasiados intentos seguidos. Esperá un minuto y probá de nuevo.' } },
 });
 
-module.exports = { cabeceras, limitarAltas };
+// Consultas de disponibilidad: más permisivo que las altas (se dispara mientras
+// se escribe), pero con tope para que nadie pueda probar miles de emails seguidos.
+const limitarConsultas = rateLimit({
+  windowMs: 60 * 1000,
+  limit: Number(process.env.LIMITE_CONSULTAS_POR_MINUTO) || 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { errores: { general: 'Demasiadas consultas seguidas. Esperá un minuto.' } },
+});
+
+module.exports = { cabeceras, limitarAltas, limitarConsultas };

@@ -3,7 +3,7 @@
 // Reglas de negocio de personas: validación, duplicados, paginado y el formato
 // de salida. No sabe nada de HTTP (eso es del controller) ni de SQL (repository).
 const repositorio = require('../repositories/personas.repository');
-const { validarPersona } = require('../../public/js/validators');
+const { validarPersona, validarEmail, validarTelefono } = require('../../public/js/validators');
 const { ErrorValidacion } = require('../errores');
 
 const POR_PAGINA = 8; // máximo de registros visibles por página
@@ -73,4 +73,16 @@ async function crear(datos) {
   return serializar(await repositorio.obtenerPorId(id));
 }
 
-module.exports = { listar, crear, POR_PAGINA };
+// Consulta previa al guardado: ¿el email o el teléfono ya están registrados?
+// Solo se consulta un dato si su formato es válido (no tiene sentido buscar
+// "ana@"). Devuelve los mensajes de los que ya existen. El control definitivo
+// sigue estando al guardar y en los índices UNIQUE de la base.
+async function verificarDisponibilidad({ email, telefono }) {
+  const datos = {};
+  if (email !== undefined && !validarEmail(email).error) datos.email = validarEmail(email).valor;
+  if (telefono !== undefined && telefono !== '' && !validarTelefono(telefono).error) datos.telefono = telefono;
+  if (!datos.email && !datos.telefono) return {};
+  return buscarDuplicados({ email: datos.email || null, telefono: datos.telefono || null });
+}
+
+module.exports = { listar, crear, verificarDisponibilidad, POR_PAGINA };

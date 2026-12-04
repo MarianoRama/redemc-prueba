@@ -25,6 +25,7 @@ delete process.env.DATABASE_URL;
 delete process.env.MYSQLDATABASE;
 process.env.DB_NAME = BASE_PRUEBAS;
 process.env.LIMITE_ALTAS_POR_MINUTO = '100000';
+process.env.LIMITE_CONSULTAS_POR_MINUTO = '100000';
 
 const conexion = {
   host: process.env.DB_HOST || '127.0.0.1',

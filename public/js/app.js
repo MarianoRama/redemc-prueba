@@ -90,9 +90,15 @@
     errorGeneral.hidden = !mensaje;
   }
 
+  // Último duplicado que informó el servidor para cada campo: { valor, mensaje }.
+  // Mientras el campo tenga ese mismo valor, se sigue mostrando el error.
+  const duplicados = { email: null, telefono: null };
+
   // Valida un campo y marca el resultado. Devuelve true si está bien.
   function validarCampo(campo) {
-    const { error } = validadores[campo](campos[campo].value);
+    let { error } = validadores[campo](campos[campo].value);
+    const duplicado = duplicados[campo];
+    if (!error && duplicado && duplicado.valor === campos[campo].value) error = duplicado.mensaje;
     mostrarError(campo, error);
     // El check verde solo si el campo tiene algo escrito y es válido.
     campos[campo].classList.toggle('is-valid', !error && campos[campo].value.trim() !== '');
@@ -105,6 +111,37 @@
     campos[campo].addEventListener('blur', () => validarCampo(campo));
     campos[campo].addEventListener('input', () => {
       if (campos[campo].classList.contains('is-invalid')) validarCampo(campo);
+    });
+  });
+
+  // --- Duplicados en tiempo real -------------------------------------------
+  // Mientras se escribe el email o el teléfono, se espera 500 ms desde la última
+  // tecla (debounce) y se le pregunta al servidor si ya está registrado. Solo se
+  // consulta si el formato es válido. El control definitivo sigue siendo al
+  // guardar (y el índice UNIQUE de la base).
+  const esperasDisponibilidad = {};
+  const consultaVigente = { email: 0, telefono: 0 };
+
+  async function comprobarDisponibilidad(campo) {
+    const valor = campos[campo].value;
+    if (valor === '' || validadores[campo](valor).error) return;
+
+    const numero = ++consultaVigente[campo];
+    const { ok, datos } = await pedir('/api/personas/disponibilidad?' + new URLSearchParams({ [campo]: valor }));
+    // Si mientras tanto se siguió escribiendo, la respuesta ya no sirve.
+    if (!ok || numero !== consultaVigente[campo] || campos[campo].value !== valor) return;
+
+    const mensaje = datos.duplicados && datos.duplicados[campo];
+    duplicados[campo] = mensaje ? { valor, mensaje } : null;
+    validarCampo(campo);
+  }
+
+  ['email', 'telefono'].forEach((campo) => {
+    campos[campo].addEventListener('input', () => {
+      clearTimeout(esperasDisponibilidad[campo]);
+      esperasDisponibilidad[campo] = setTimeout(() => {
+        comprobarDisponibilidad(campo);
+      }, 500);
     });
   });
 
@@ -142,6 +179,9 @@
       // Errores del servidor (por ejemplo, email repetido). Los datos del
       // formulario no se tocan, así el usuario solo corrige lo que falló.
       const errores = (datos && datos.errores) || { general: 'Ocurrió un error inesperado.' };
+      ['email', 'telefono'].forEach((c) => {
+        if (errores[c]) duplicados[c] = { valor: campos[c].value, mensaje: errores[c] };
+      });
       Object.keys(campos).forEach((c) => mostrarError(c, errores[c]));
       mostrarErrorGeneral(errores.general);
       const primero = Object.keys(campos).find((c) => errores[c]);
@@ -152,6 +192,7 @@
     // Guardado: se limpia el formulario y se vuelve a la primera página sin
     // filtro, para que el registro nuevo aparezca primero en la lista.
     form.reset();
+    duplicados.email = duplicados.telefono = null;
     Object.keys(campos).forEach((c) => {
       mostrarError(c, null);
       campos[c].classList.remove('is-valid');

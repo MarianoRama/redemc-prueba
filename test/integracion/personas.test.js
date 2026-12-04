@@ -112,6 +112,44 @@ describe('duplicados', () => {
   });
 });
 
+describe('disponibilidad (consulta previa al guardado)', () => {
+  async function disponibilidad(parametros) {
+    const res = await fetch(entorno.url() + '/api/personas/disponibilidad?' + new URLSearchParams(parametros));
+    return { status: res.status, cuerpo: await res.json() };
+  }
+
+  test('email y teléfono libres no devuelven duplicados', async () => {
+    const { status, cuerpo } = await disponibilidad({ email: 'libre@ejemplo.com', telefono: '099123456' });
+    assert.equal(status, 200);
+    assert.deepEqual(cuerpo, { duplicados: {} });
+  });
+
+  test('informa el email ya registrado sin distinguir mayúsculas', async () => {
+    await crear(ana);
+    const { cuerpo } = await disponibilidad({ email: 'ANA@ejemplo.com' });
+    assert.deepEqual(cuerpo.duplicados, { email: 'Ese email ya está registrado.' });
+  });
+
+  test('informa el teléfono ya registrado', async () => {
+    await crear(ana);
+    const { cuerpo } = await disponibilidad({ telefono: '097680102' });
+    assert.deepEqual(cuerpo.duplicados, { telefono: 'Ese teléfono ya está registrado.' });
+  });
+
+  test('no consulta datos con formato inválido', async () => {
+    await crear(ana);
+    // "097680102 " (con espacio) no es un formato válido: no se busca.
+    const { cuerpo } = await disponibilidad({ email: 'ana@', telefono: '097680102 ' });
+    assert.deepEqual(cuerpo.duplicados, {});
+  });
+
+  test('sin parámetros responde vacío', async () => {
+    const { status, cuerpo } = await disponibilidad({});
+    assert.equal(status, 200);
+    assert.deepEqual(cuerpo.duplicados, {});
+  });
+});
+
 describe('listado y paginado', () => {
   test('lista vacía: una página, sin registros', async () => {
     const { cuerpo } = await listar();

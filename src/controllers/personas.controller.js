@@ -12,4 +12,10 @@ async function crear(req, res) {
   res.status(201).json({ persona });
 }
 
-module.exports = { listar, crear };
+async function disponibilidad(req, res) {
+  const email = typeof req.query.email === 'string' ? req.query.email : undefined;
+  const telefono = typeof req.query.telefono === 'string' ? req.query.telefono : undefined;
+  res.json({ duplicados: await servicio.verificarDisponibilidad({ email, telefono }) });
+}
+
+module.exports = { listar, crear, disponibilidad };
