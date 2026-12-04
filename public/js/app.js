@@ -56,6 +56,10 @@
     paginas: 1,
     busqueda: '',
     rango: { desde: null, hasta: null }, // instantes ISO en UTC, o null
+    // Página que se pidió y todavía puede estar en camino. El tiempo real decide
+    // con esta y no con "pagina": si el usuario apretó "Siguiente" y llega un
+    // aviso antes que la respuesta, no se le pisa el clic recargando la 1.
+    paginaPedida: 1,
     pedido: 0, // número del último pedido del listado, para descartar respuestas viejas
   };
 
@@ -326,7 +330,7 @@
     lista.replaceChildren(...respuesta.items.map((p) => crearItem(p, p.id === idNuevo)));
 
     total.textContent = respuesta.total;
-    estado.pagina = respuesta.pagina;
+    estado.pagina = estado.paginaPedida = respuesta.pagina; // el servidor puede ajustarla
     estado.paginas = respuesta.paginas;
     // En la página 1 sin filtro ya se ve todo lo nuevo: el aviso sobra.
     if (estado.pagina === 1 && !hayFiltros()) ocultarAvisoNuevos();
@@ -340,16 +344,19 @@
       listaVacia.hidden = true;
     }
 
-    const desde = respuesta.total === 0 ? 0 : (respuesta.pagina - 1) * respuesta.porPagina + 1;
+    const desde = (respuesta.pagina - 1) * respuesta.porPagina + 1;
     const hasta = (respuesta.pagina - 1) * respuesta.porPagina + respuesta.items.length;
     paginadoInfo.textContent =
-      'Página ' + respuesta.pagina + ' de ' + respuesta.paginas + ' · ' + desde + '–' + hasta + ' de ' + respuesta.total;
+      respuesta.total === 0
+        ? 'Sin registros'
+        : 'Página ' + respuesta.pagina + ' de ' + respuesta.paginas + ' · ' + desde + '–' + hasta + ' de ' + respuesta.total;
     btnAnterior.disabled = respuesta.pagina <= 1;
     btnSiguiente.disabled = respuesta.pagina >= respuesta.paginas;
   }
 
   async function cargarLista(pagina, idNuevo) {
     const numero = ++estado.pedido;
+    estado.paginaPedida = pagina;
     lista.setAttribute('aria-busy', 'true');
 
     const parametros = new URLSearchParams({ page: pagina });
@@ -406,7 +413,10 @@
   function inicioDelDia(valor, diasDespues) {
     const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
     if (!partes) return null;
-    const fecha = new Date(Number(partes[1]), Number(partes[2]) - 1, Number(partes[3]) + diasDespues);
+    const fecha = new Date(2000, Number(partes[2]) - 1, Number(partes[3]) + diasDespues);
+    // setFullYear y no el constructor: new Date(50, ...) daría 1950, no el año 50.
+    // Un año así después lo rechaza la validación (menor que 1000).
+    fecha.setFullYear(Number(partes[1]), Number(partes[2]) - 1, Number(partes[3]) + diasDespues);
     return isNaN(fecha.getTime()) ? null : fecha.toISOString();
   }
 
@@ -546,7 +556,9 @@
   let esperaRecarga;
   function recargarPrimera(idNuevo) {
     clearTimeout(esperaRecarga);
-    esperaRecarga = setTimeout(() => cargarLista(1, idNuevo), 150);
+    esperaRecarga = setTimeout(() => {
+      if (estado.paginaPedida === 1) cargarLista(1, idNuevo); // si mientras tanto cambió de página, no
+    }, 150);
   }
 
   function mostrarAvisoNuevos(texto) {
@@ -559,7 +571,7 @@
     if (conocidos.has(persona.id)) return;
     conocidos.add(persona.id);
 
-    if (estado.pagina === 1 && coincide(persona)) {
+    if (estado.paginaPedida === 1 && coincide(persona)) {
       recargarPrimera(persona.id);
       return;
     }
@@ -570,7 +582,7 @@
   // Se perdieron demasiados mientras estaba desconectado para mandarlos uno por
   // uno: en la página 1 se vuelve a pedir; en otra, se avisa sin número.
   function alResincronizar() {
-    if (estado.pagina === 1) recargarPrimera();
+    if (estado.paginaPedida === 1) recargarPrimera();
     else mostrarAvisoNuevos('Hay contactos nuevos');
   }
 

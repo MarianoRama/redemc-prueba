@@ -321,4 +321,36 @@ test.describe('tiempo real (SSE)', () => {
     await expect(pagina.locator('#aviso-nuevos')).toBeHidden();
     await contexto.close();
   });
+
+  test('un aviso que llega justo después de apretar "Siguiente" no pisa el clic', async ({ browser, request }) => {
+    const grupo = marca();
+    for (let i = 0; i < 9; i++) await crearPorApi(request, { nombre: 'Relleno ' + grupo, email: grupo + i + '@ejemplo.com' });
+
+    const contexto = await browser.newContext();
+    const pagina = await contexto.newPage();
+    await pagina.goto('/');
+    await expect(pagina.locator('#paginado-info')).toHaveText(/^Página 1 /);
+    await pagina.waitForTimeout(500); // que la conexión SSE quede abierta
+
+    // La respuesta de la página 2 se demora hasta que llegue el aviso.
+    let liberar;
+    const retenida = new Promise((resolve) => (liberar = resolve));
+    await pagina.route('**/api/personas?page=2*', async (ruta) => {
+      await retenida;
+      await ruta.continue();
+    });
+    await pagina.getByRole('button', { name: 'Siguiente' }).click();
+    await crearPorApi(request, { nombre: 'Nuevo ' + marca(), email: marca() + '@ejemplo.com' });
+    await expect(pagina.locator('#aviso-nuevos')).toContainText('Hay 1 contacto nuevo');
+    liberar();
+
+    await expect(pagina.locator('#paginado-info')).toHaveText(/^Página 2 /);
+    await contexto.close();
+  });
+
+  test('con la lista vacía, el paginado no muestra rangos raros', async ({ page }) => {
+    await page.goto('/');
+    await page.getByLabel('Buscar en el listado').fill('nadie-' + marca());
+    await expect(page.locator('#paginado-info')).toHaveText('Sin registros');
+  });
 });
