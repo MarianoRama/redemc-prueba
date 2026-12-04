@@ -43,7 +43,9 @@
     // Se juntan los espacios repetidos y se recortan los de los bordes; un
     // nombre de solo espacios queda vacío. Solo el espacio común: no se usa \s
     // porque también incluye tabulaciones y saltos de línea, que la letra no permite.
-    const valor = texto(entrada).replace(/ +/g, ' ').replace(/^ | $/g, '');
+    // normalize('NFC') junta letra y tilde en un solo carácter: al copiar de una
+    // Mac o de un PDF, "é" puede venir como "e" + tilde suelta y se rechazaría.
+    const valor = texto(entrada).normalize('NFC').replace(/ +/g, ' ').replace(/^ | $/g, '');
     if (valor === '') return { valor, error: 'El nombre es obligatorio.' };
     if (valor.length > MAX_NOMBRE) {
       return { valor, error: 'El nombre no puede superar los ' + MAX_NOMBRE + ' caracteres.' };
@@ -71,14 +73,13 @@
     // un objeto) es un error, no un teléfono vacío: si no, se aceptaría sin
     // teléfono algo que el usuario sí mandó.
     if (entrada === undefined || entrada === null || entrada === '') return { valor: null, error: null };
-    const valor = entrada;
-    if (typeof valor !== 'string' || !RE_TELEFONO.test(valor)) {
+    if (typeof entrada !== 'string' || !RE_TELEFONO.test(entrada)) {
       return {
-        valor,
+        valor: entrada,
         error: 'El celular debe tener 9 dígitos y empezar con 09, sin espacios ni guiones (ej: 097680102).',
       };
     }
-    return { valor, error: null };
+    return { valor: entrada, error: null };
   }
 
   // Instante en UTC con formato ISO 8601 estricto, como lo arma el navegador
@@ -137,8 +138,5 @@
     validarTelefono,
     validarPersona,
     validarRangoFechas,
-    RE_NOMBRE,
-    RE_EMAIL,
-    RE_TELEFONO,
   };
 });

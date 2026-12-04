@@ -31,6 +31,12 @@ test('nombre: rechaza números, símbolos y etiquetas HTML', () => {
   }
 });
 
+test('nombre: acepta tildes que llegan separadas de la letra (copiadas de una Mac o un PDF)', () => {
+  const r = validarNombre('José Pérez Muñoz');
+  assert.equal(r.error, null);
+  assert.equal(r.valor, 'José Pérez Muñoz'.normalize('NFC'));
+});
+
 test('nombre: junta espacios repetidos y recorta los bordes', () => {
   assert.equal(validarNombre('  María   Núñez  ').valor, 'María Núñez');
 });
