@@ -200,9 +200,6 @@ body {
   padding-left: 0;
   padding-right: 0;
 }
-.lista-fechas__limpiar[hidden] {
-  display: none;
-}
 .lista-fechas__error {
   flex-basis: 100%;
   font-size: 0.85rem;
@@ -302,9 +299,6 @@ body {
   font-size: 0.9rem;
   font-weight: 600;
   animation: aparecer 0.25s ease-out;
-}
-.aviso-nuevos[hidden] {
-  display: none;
 }
 .aviso-nuevos__boton {
   padding: 0 0.25rem;

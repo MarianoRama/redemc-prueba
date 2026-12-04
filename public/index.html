@@ -15,7 +15,7 @@
           <h1 class="app-title">Registro de contactos</h1>
           <p class="app-subtitle">Cargá una persona y mirala aparecer al instante en el listado.</p>
         </div>
-        <button type="button" id="btn-tema" class="btn btn-outline-secondary btn-sm" aria-label="Cambiar entre tema claro y oscuro">
+        <button type="button" id="btn-tema" class="btn btn-outline-secondary btn-sm">
           <span id="btn-tema-texto">Modo oscuro</span>
         </button>
       </div>
@@ -94,7 +94,7 @@
             <button type="button" id="aviso-nuevos-ver" class="btn btn-link btn-sm aviso-nuevos__boton">Ver</button>
           </div>
 
-          <div id="lista" class="lista" aria-live="polite" aria-busy="false"></div>
+          <div id="lista" class="lista" aria-busy="false"></div>
           <p id="lista-vacia" class="lista-vacia" hidden></p>
 
           <nav class="paginado" aria-label="Paginado del listado">
@@ -106,8 +106,8 @@
       </div>
     </main>
 
-    <div class="toast-zona" aria-live="polite" aria-atomic="true">
-      <div id="toast" class="toast-aviso" role="status" hidden></div>
+    <div class="toast-zona">
+      <div id="toast" class="toast-aviso" role="status" aria-atomic="true" hidden></div>
     </div>
 
     <script src="/js/validators.js"></script>
