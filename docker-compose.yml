@@ -1,0 +1,19 @@
+# MySQL 8 para desarrollo local. Uso: docker compose up -d
+# Los datos quedan en el volumen "datos-mysql" aunque se apague el contenedor.
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: redemc_local
+      MYSQL_DATABASE: redemc
+    ports:
+      - "3306:3306"
+    volumes:
+      - datos-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-predemc_local"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  datos-mysql:
