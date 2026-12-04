@@ -1,0 +1,53 @@
+'use strict';
+
+// Configuración y conexión a MySQL. Es el único lugar que sabe de dónde salen
+// los datos de conexión (Railway o variables locales).
+const fs = require('fs');
+const path = require('path');
+const mysql = require('mysql2/promise');
+
+// Railway entrega la conexión como MYSQL_URL (o como MYSQLHOST, MYSQLUSER...).
+// En local se usan las variables DB_* del archivo .env.example.
+function configuracionDb() {
+  const url = process.env.MYSQL_URL || process.env.DATABASE_URL;
+  if (url) {
+    const u = new URL(url);
+    return {
+      host: u.hostname,
+      port: Number(u.port) || 3306,
+      user: decodeURIComponent(u.username),
+      password: decodeURIComponent(u.password),
+      database: u.pathname.replace(/^\//, ''),
+    };
+  }
+  return {
+    host: process.env.MYSQLHOST || process.env.DB_HOST || '127.0.0.1',
+    port: Number(process.env.MYSQLPORT || process.env.DB_PORT) || 3306,
+    user: process.env.MYSQLUSER || process.env.DB_USER || 'root',
+    password: process.env.MYSQLPASSWORD || process.env.DB_PASSWORD || '',
+    database: process.env.MYSQLDATABASE || process.env.DB_NAME || 'redemc',
+  };
+}
+
+const db = configuracionDb();
+
+const pool = mysql.createPool({
+  ...db,
+  // MySQL 8 autentica con caching_sha2_password: sin TLS necesita pedirle su
+  // clave pública al servidor, y mysql2 lo bloquea por defecto. Se permite solo
+  // dentro de la red privada de Railway (*.railway.internal), que no sale a
+  // internet y va cifrada entre servicios. Fuera de ahí sigue bloqueado.
+  allowPublicKeyRetrieval: db.host.endsWith('.railway.internal'),
+  waitForConnections: true,
+  connectionLimit: 10,
+  charset: 'utf8mb4',
+  dateStrings: true, // las fechas llegan como texto "AAAA-MM-DD HH:MM:SS" (UTC)
+});
+
+// Crea la tabla si no existe (CREATE TABLE IF NOT EXISTS de db/schema.sql).
+async function prepararTabla() {
+  const sql = fs.readFileSync(path.join(__dirname, '..', '..', 'db', 'schema.sql'), 'utf8');
+  await pool.query(sql);
+}
+
+module.exports = { pool, prepararTabla };

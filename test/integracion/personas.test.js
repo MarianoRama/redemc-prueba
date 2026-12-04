@@ -216,6 +216,13 @@ describe('errores y salud', () => {
     assert.deepEqual(await res.json(), { ok: true });
   });
 
+  test('sirve la página, los scripts y Bootstrap', async () => {
+    for (const ruta of ['/', '/js/app.js', '/js/validators.js', '/vendor/bootstrap/css/bootstrap.min.css']) {
+      const res = await fetch(entorno.url() + ruta);
+      assert.equal(res.status, 200, ruta);
+    }
+  });
+
   test('envía cabeceras de seguridad (CSP de helmet)', async () => {
     const res = await fetch(entorno.url() + '/');
     assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);

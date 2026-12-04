@@ -1,0 +1,76 @@
+'use strict';
+
+// Reglas de negocio de personas: validación, duplicados, paginado y el formato
+// de salida. No sabe nada de HTTP (eso es del controller) ni de SQL (repository).
+const repositorio = require('../repositories/personas.repository');
+const { validarPersona } = require('../../public/js/validators');
+const { ErrorValidacion } = require('../errores');
+
+const POR_PAGINA = 8; // máximo de registros visibles por página
+const MENSAJES_DUPLICADO = {
+  email: 'Ese email ya está registrado.',
+  telefono: 'Ese teléfono ya está registrado.',
+};
+
+// MySQL guarda "AAAA-MM-DD HH:MM:SS" en UTC. Se devuelve en ISO 8601 para que
+// el navegador la muestre en la hora local de quien mira.
+function serializar(fila) {
+  return {
+    id: fila.id,
+    nombre: fila.nombre,
+    email: fila.email,
+    telefono: fila.telefono,
+    creadoEn: fila.creado_en.replace(' ', 'T') + 'Z',
+  };
+}
+
+// Listado paginado, del más nuevo al más viejo, con búsqueda opcional.
+// Una página fuera de rango se ajusta a la última (o a la primera).
+async function listar({ busqueda, pagina }) {
+  const texto = String(busqueda || '').trim().slice(0, 100);
+  const paginaPedida = Math.max(1, parseInt(pagina, 10) || 1);
+
+  const total = await repositorio.contar(texto);
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const paginaFinal = Math.min(paginaPedida, paginas);
+  const filas = await repositorio.listar(texto, POR_PAGINA, (paginaFinal - 1) * POR_PAGINA);
+
+  return { items: filas.map(serializar), total, pagina: paginaFinal, paginas, porPagina: POR_PAGINA };
+}
+
+async function buscarDuplicados({ email, telefono }) {
+  const existentes = await repositorio.buscarPorEmailOTelefono(email, telefono);
+  const duplicados = {};
+  for (const fila of existentes) {
+    if (email && fila.email.toLowerCase() === email.toLowerCase()) duplicados.email = MENSAJES_DUPLICADO.email;
+    if (telefono && fila.telefono === telefono) duplicados.telefono = MENSAJES_DUPLICADO.telefono;
+  }
+  return duplicados;
+}
+
+// Alta: valida con las mismas reglas que el navegador, controla duplicados y
+// guarda. Lanza ErrorValidacion si algo no cumple.
+async function crear(datos) {
+  const { valores, errores } = validarPersona(datos);
+  if (Object.keys(errores).length > 0) throw new ErrorValidacion(errores);
+
+  const duplicados = await buscarDuplicados(valores);
+  if (Object.keys(duplicados).length > 0) throw new ErrorValidacion(duplicados);
+
+  let id;
+  try {
+    id = await repositorio.insertar(valores);
+  } catch (err) {
+    // Dos altas simultáneas con el mismo dato pasan el control de arriba a la
+    // vez: las frena el índice UNIQUE de la base.
+    if (err && err.code === 'ER_DUP_ENTRY') {
+      const campo = String(err.sqlMessage || '').includes('telefono') ? 'telefono' : 'email';
+      throw new ErrorValidacion({ [campo]: MENSAJES_DUPLICADO[campo] });
+    }
+    throw err;
+  }
+
+  return serializar(await repositorio.obtenerPorId(id));
+}
+
+module.exports = { listar, crear, POR_PAGINA };
