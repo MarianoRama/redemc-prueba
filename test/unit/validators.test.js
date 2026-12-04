@@ -46,6 +46,45 @@ test('email: acepta formatos válidos', () => {
   }
 });
 
+test('email: acepta símbolos permitidos por el estándar en la parte local', () => {
+  for (const email of [
+    "o'brien@ejemplo.com",
+    '_ana@ejemplo.com',
+    'ana__perez@ejemplo.com',
+    'ana+-ventas@ejemplo.com',
+    'ana-@ejemplo.com',
+    'a!b#c$d%e&f*g=h?i^j`k{l|m}n~o/p@ejemplo.com',
+    '1234@ejemplo.com',
+    'ana@123.ejemplo.com',
+    'ana@ejemplo.museum',
+    'ana@xn--80ak6aa92e.xn--p1ai', // dominio internacional codificado
+  ]) {
+    assert.ok(esValido(validarEmail(email)), email);
+  }
+});
+
+test('email: respeta los límites de largo del estándar', () => {
+  const dominio = '@ejemplo.com';
+  assert.ok(esValido(validarEmail('a'.repeat(64) + dominio)), 'parte local de 64');
+  assert.ok(!esValido(validarEmail('a'.repeat(65) + dominio)), 'parte local de 65');
+
+  assert.ok(esValido(validarEmail('ana@' + 'b'.repeat(63) + '.com')), 'etiqueta de 63');
+  assert.ok(!esValido(validarEmail('ana@' + 'b'.repeat(64) + '.com')), 'etiqueta de 64');
+
+  // 254 en total: 64 + @ + 3 etiquetas de 61 con su punto + "com" = 254.
+  const largo = 'a'.repeat(64) + '@' + ('c'.repeat(61) + '.').repeat(3) + 'com';
+  assert.equal(largo.length, 254);
+  assert.ok(esValido(validarEmail(largo)), 'total de 254');
+  assert.ok(!esValido(validarEmail(largo.replace('@', '@d'))), 'total de 255');
+});
+
+test('email: una cadena muy larga se rechaza rápido (sin backtracking excesivo)', () => {
+  const inicio = Date.now();
+  validarEmail('a'.repeat(5000) + '@' + 'b.'.repeat(2000));
+  validarEmail('a.'.repeat(3000) + '@x');
+  assert.ok(Date.now() - inicio < 200);
+});
+
 test('email: es obligatorio', () => {
   assert.equal(validarEmail('').error, 'El email es obligatorio.');
   assert.equal(validarEmail('   ').error, 'El email es obligatorio.');
@@ -64,6 +103,15 @@ test('email: rechaza formatos inválidos', () => {
     'ana.@dominio.com', // punto al final del usuario
     'ana..perez@dominio.com', // puntos seguidos
     'ana@-dominio.com', // dominio que empieza con guion
+    'ana@dominio-.com', // etiqueta que termina con guion
+    'ana@dominio..com', // etiqueta vacía
+    'ana@dominio.com.', // punto final
+    'ana@dominio.c0m', // terminación con números
+    'ana@[192.168.0.1]', // IP entre corchetes: válido en el estándar, pero no se acepta
+    '"ana perez"@dominio.com', // parte local entre comillas: tampoco
+    'ana(comentario)@dominio.com', // paréntesis
+    'aña@dominio.com', // letras fuera de ASCII en la parte local
+    'ana@dominio.com\nx', // salto de línea en el medio
   ];
   for (const email of invalidos) {
     assert.ok(!esValido(validarEmail(email)), email);

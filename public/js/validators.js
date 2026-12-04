@@ -16,10 +16,17 @@
   // Solo letras (con tildes, diéresis y ñ) y espacios.
   const RE_NOMBRE = /^[A-Za-zÁÉÍÓÚÜáéíóúüÑñ ]+$/;
 
-  // Parte local sin puntos al inicio, al final ni repetidos; dominio con
-  // etiquetas válidas y una terminación de al menos dos letras.
-  const RE_EMAIL =
-    /^[A-Za-z0-9]+(?:[._%+-][A-Za-z0-9]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$/;
+  // Email según el formato "dot-atom" del estándar (RFC 5322), sin las formas
+  // raras que casi ningún servicio acepta (comillas, comentarios, IP entre corchetes):
+  // - Parte local: letras, números y los símbolos permitidos (! # $ % & ' * + / = ? ^ _ ` { | } ~ -),
+  //   con puntos solo entre medio (ni al inicio, ni al final, ni dos seguidos).
+  // - Dominio: etiquetas de 1 a 63 caracteres, que no empiezan ni terminan con guion.
+  // - Terminación: de 2 a 63 letras, o un dominio internacional codificado (xn--...).
+  const ATOMO = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+";
+  const ETIQUETA = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?';
+  const TERMINACION = '(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{0,57}[A-Za-z0-9])';
+  const RE_EMAIL = new RegExp('^' + ATOMO + '(?:\\.' + ATOMO + ')*@(?:' + ETIQUETA + '\\.)+' + TERMINACION + '$');
+  const MAX_LOCAL = 64; // parte antes del @ (RFC 5321)
 
   // Celular uruguayo: exactamente 9 dígitos, empieza con 09, sin espacios,
   // guiones ni código de país. Ejemplo: 097680102.
@@ -50,7 +57,8 @@
   function validarEmail(entrada) {
     const valor = texto(entrada).trim();
     if (valor === '') return { valor, error: 'El email es obligatorio.' };
-    if (valor.length > MAX_EMAIL || !RE_EMAIL.test(valor)) {
+    const local = valor.slice(0, valor.lastIndexOf('@'));
+    if (valor.length > MAX_EMAIL || local.length > MAX_LOCAL || !RE_EMAIL.test(valor)) {
       return { valor, error: 'Ingresá un email válido, por ejemplo nombre@dominio.com.' };
     }
     return { valor, error: null };

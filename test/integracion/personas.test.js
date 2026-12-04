@@ -73,6 +73,20 @@ describe('alta de personas', () => {
     assert.equal((await listar()).cuerpo.total, 0);
   });
 
+  test("un email válido con símbolos (o'brien) se guarda tal cual y la consulta sigue siendo segura", async () => {
+    const { status, cuerpo } = await crear({ nombre: 'Sean Obrien', email: "o'brien+ventas@ejemplo.com" });
+    assert.equal(status, 201);
+    assert.equal(cuerpo.persona.email, "o'brien+ventas@ejemplo.com");
+    assert.equal((await listar({ q: "o'brien" })).cuerpo.total, 1);
+    assert.equal((await crear({ nombre: 'Otro', email: "O'BRIEN+ventas@EJEMPLO.com" })).status, 422);
+  });
+
+  test('un email con la parte local de más de 64 caracteres se rechaza', async () => {
+    const { status, cuerpo } = await crear({ nombre: 'Ana', email: 'a'.repeat(65) + '@ejemplo.com' });
+    assert.equal(status, 422);
+    assert.ok(cuerpo.errores.email);
+  });
+
   test('un nombre con tabulación o salto de línea se rechaza', async () => {
     for (const nombre of ['Ana\tPérez', 'Ana\nPérez']) {
       const { status, cuerpo } = await crear({ nombre, email: 'tab@ejemplo.com' });
