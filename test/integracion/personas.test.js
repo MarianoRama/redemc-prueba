@@ -9,6 +9,16 @@ const { crear, listar } = entorno;
 
 const ana = { nombre: 'Ana Pérez', email: 'ana@ejemplo.com', telefono: '097680102' };
 
+// Edita por la API. "cabeceras" permite mandar X-Cliente-Id.
+async function editar(id, datos, cabeceras = {}) {
+  const res = await fetch(entorno.url() + '/api/personas/' + id, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...cabeceras },
+    body: JSON.stringify(datos),
+  });
+  return { status: res.status, cuerpo: await res.json() };
+}
+
 // Carga n personas en orden; la última queda como la más nueva.
 async function cargar(n) {
   for (let i = 1; i <= n; i++) {
@@ -179,6 +189,164 @@ describe('duplicados frenados por el índice UNIQUE', () => {
   });
 });
 
+describe('edición de personas', () => {
+  const NO_EXISTE = { errores: { general: 'Este contacto ya no existe. Puede que otra persona lo haya eliminado.' } };
+  const SIN_VERSION = { errores: { general: 'Falta la versión del contacto. Recargá la página y probá de nuevo.' } };
+  const MENSAJE_CONFLICTO = 'Otra persona modificó este contacto mientras lo editabas. Se cargaron los datos actuales.';
+
+  test('las personas nuevas arrancan en la versión 1', async () => {
+    const { cuerpo } = await crear(ana);
+    assert.equal(cuerpo.persona.version, 1);
+    assert.equal((await listar()).cuerpo.items[0].version, 1);
+  });
+
+  test('edita, sube la versión y conserva id, fecha de alta y lugar en el listado', async () => {
+    await cargar(3);
+    const { cuerpo: alta } = await crear(ana);
+    await crear({ nombre: 'Bruno Silva', email: 'bruno@ejemplo.com' }); // queda más nuevo que Ana
+    const antes = (await listar()).cuerpo.items.map((p) => p.id);
+
+    const { status, cuerpo } = await editar(alta.persona.id, {
+      nombre: '  Ana  María Pérez ',
+      email: 'ana.maria@ejemplo.com',
+      telefono: '',
+      version: 1,
+    });
+    assert.equal(status, 200);
+    assert.deepEqual(cuerpo.persona, {
+      id: alta.persona.id,
+      nombre: 'Ana María Pérez',
+      email: 'ana.maria@ejemplo.com',
+      telefono: null,
+      creadoEn: alta.persona.creadoEn,
+      version: 2,
+    });
+
+    const despues = (await listar()).cuerpo.items;
+    assert.deepEqual(despues.map((p) => p.id), antes); // mismo orden
+    assert.deepEqual(despues.find((p) => p.id === alta.persona.id), cuerpo.persona); // persistió
+    assert.equal((await editar(alta.persona.id, { ...ana, version: 2 })).cuerpo.persona.version, 3);
+  });
+
+  test('aplica las mismas validaciones que el alta y no cambia nada', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    const { status, cuerpo } = await editar(alta.persona.id, { nombre: '<b>', email: 'ana@', telefono: '97680102', version: 1 });
+    assert.equal(status, 422);
+    assert.deepEqual(Object.keys(cuerpo.errores).sort(), ['email', 'nombre', 'telefono']);
+    assert.deepEqual((await listar()).cuerpo.items[0], alta.persona);
+  });
+
+  test('no deja usar el email (sin distinguir mayúsculas) ni el teléfono de otro contacto', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    await crear({ nombre: 'Bruno Silva', email: 'bruno@ejemplo.com', telefono: '099111222' });
+
+    const porEmail = await editar(alta.persona.id, { ...ana, email: 'BRUNO@Ejemplo.com', version: 1 });
+    assert.equal(porEmail.status, 422);
+    assert.deepEqual(porEmail.cuerpo.errores, { email: 'Ese email ya está registrado.' });
+
+    const porTelefono = await editar(alta.persona.id, { ...ana, telefono: '099111222', version: 1 });
+    assert.equal(porTelefono.status, 422);
+    assert.deepEqual(porTelefono.cuerpo.errores, { telefono: 'Ese teléfono ya está registrado.' });
+
+    assert.equal((await listar({ q: 'ana' })).cuerpo.items[0].version, 1);
+  });
+
+  test('conservar su propio email y teléfono no es un duplicado, ni cambiarles mayúsculas', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    const mismo = await editar(alta.persona.id, { ...ana, nombre: 'Ana Pérez Gómez', version: 1 });
+    assert.equal(mismo.status, 200);
+    const mayusculas = await editar(alta.persona.id, { ...ana, email: 'ANA@Ejemplo.com', version: 2 });
+    assert.equal(mayusculas.status, 200);
+    assert.equal(mayusculas.cuerpo.persona.email, 'ANA@Ejemplo.com');
+    assert.equal(mayusculas.cuerpo.persona.version, 3);
+  });
+
+  test('la versión es obligatoria y tiene que ser un entero desde 1', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    for (const version of [undefined, null, 0, -1, 1.5, '', 'abc', true, [1], {}, 2 ** 32]) {
+      const { status, cuerpo } = await editar(alta.persona.id, { ...ana, version });
+      assert.equal(status, 422, JSON.stringify(version));
+      assert.deepEqual(cuerpo, SIN_VERSION, JSON.stringify(version));
+    }
+    assert.equal((await listar()).cuerpo.items[0].version, 1);
+  });
+
+  test('con una versión vieja responde 409 con los datos actuales y no pisa nada', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    const { cuerpo: primera } = await editar(alta.persona.id, { ...ana, nombre: 'Ana Otra', version: 1 });
+    const { status, cuerpo } = await editar(alta.persona.id, { ...ana, nombre: 'Ana Vieja', version: 1 });
+    assert.equal(status, 409);
+    assert.deepEqual(cuerpo, { errores: { general: MENSAJE_CONFLICTO }, persona: primera.persona });
+    assert.equal((await listar()).cuerpo.items[0].nombre, 'Ana Otra');
+  });
+
+  test('un contacto inexistente o un id inválido responden 404', async () => {
+    await crear(ana);
+    for (const id of ['999', 'abc', '0', '-1', '1.5', '01', '99999999999', '9999999999', '1e3']) {
+      const { status, cuerpo } = await editar(id, { ...ana, version: 1 });
+      assert.equal(status, 404, id);
+      assert.deepEqual(cuerpo, NO_EXISTE, id);
+    }
+  });
+
+  test('editar un contacto recién eliminado responde 404', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    await entorno.pool().execute('DELETE FROM personas WHERE id = ?', [alta.persona.id]);
+    const { status, cuerpo } = await editar(alta.persona.id, { ...ana, version: 1 });
+    assert.equal(status, 404);
+    assert.deepEqual(cuerpo, NO_EXISTE);
+  });
+
+  test('concurrencia: dos ediciones con la misma versión, una guarda y la otra recibe 409', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    const respuestas = await Promise.all([
+      editar(alta.persona.id, { ...ana, nombre: 'Ana Uno', version: 1 }),
+      editar(alta.persona.id, { ...ana, nombre: 'Ana Dos', version: 1 }),
+    ]);
+    const estados = respuestas.map((r) => r.status).sort();
+    assert.deepEqual(estados, [200, 409]);
+    const ganadora = respuestas.find((r) => r.status === 200).cuerpo.persona;
+    const perdedora = respuestas.find((r) => r.status === 409).cuerpo;
+    assert.equal(ganadora.version, 2);
+    assert.deepEqual(perdedora.persona, ganadora);
+    assert.equal((await listar()).cuerpo.items[0].nombre, ganadora.nombre);
+  });
+
+  test('concurrencia: si el control previo no lo ve, el índice frena el duplicado al editar', async () => {
+    const repositorio = require('../../src/repositories/personas.repository');
+    const original = repositorio.buscarPorEmailOTelefono;
+    const { cuerpo: alta } = await crear(ana);
+    await crear({ nombre: 'Bruno Silva', email: 'telefono@ejemplo.com', telefono: '099111222' });
+    repositorio.buscarPorEmailOTelefono = async () => [];
+    try {
+      const porEmail = await editar(alta.persona.id, { ...ana, email: 'telefono@ejemplo.com', version: 1 });
+      assert.equal(porEmail.status, 422);
+      assert.deepEqual(porEmail.cuerpo.errores, { email: 'Ese email ya está registrado.' });
+      const porTelefono = await editar(alta.persona.id, { ...ana, telefono: '099111222', version: 1 });
+      assert.equal(porTelefono.status, 422);
+      assert.deepEqual(porTelefono.cuerpo.errores, { telefono: 'Ese teléfono ya está registrado.' });
+    } finally {
+      repositorio.buscarPorEmailOTelefono = original;
+    }
+  });
+
+  test('las ediciones tienen tope por minuto (429 con el formato de errores)', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    const anterior = process.env.LIMITE_CAMBIOS_POR_MINUTO;
+    process.env.LIMITE_CAMBIOS_POR_MINUTO = '1';
+    try {
+      const respuestas = [];
+      for (let i = 0; i < 3; i++) respuestas.push(await editar(alta.persona.id, { ...ana, version: 1 + i }));
+      assert.equal(respuestas.at(-1).status, 429);
+      assert.deepEqual(respuestas.at(-1).cuerpo, {
+        errores: { general: 'Demasiados cambios seguidos. Esperá un minuto y probá de nuevo.' },
+      });
+    } finally {
+      process.env.LIMITE_CAMBIOS_POR_MINUTO = anterior;
+    }
+  });
+});
+
 describe('disponibilidad (consulta previa al guardado)', () => {
   async function disponibilidad(parametros) {
     const res = await fetch(entorno.url() + '/api/personas/disponibilidad?' + new URLSearchParams(parametros));
@@ -208,6 +376,26 @@ describe('disponibilidad (consulta previa al guardado)', () => {
     // "097680102 " (con espacio) no es un formato válido: no se busca.
     const { cuerpo } = await disponibilidad({ email: 'ana@', telefono: '097680102 ' });
     assert.deepEqual(cuerpo.duplicados, {});
+  });
+
+  test('con "excluir" no cuenta al propio contacto, pero sí a los demás', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    await crear({ nombre: 'Bruno Silva', email: 'bruno@ejemplo.com', telefono: '099111222' });
+    const id = String(alta.persona.id);
+    assert.deepEqual((await disponibilidad({ email: 'ANA@ejemplo.com', telefono: '097680102', excluir: id })).cuerpo.duplicados, {});
+    assert.deepEqual((await disponibilidad({ email: 'bruno@ejemplo.com', telefono: '099111222', excluir: id })).cuerpo.duplicados, {
+      email: 'Ese email ya está registrado.',
+      telefono: 'Ese teléfono ya está registrado.',
+    });
+  });
+
+  test('un "excluir" inválido se ignora', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    for (const excluir of ['abc', '0', '-1', String(alta.persona.id) + '.0', ' ' + alta.persona.id]) {
+      const { status, cuerpo } = await disponibilidad({ email: 'ana@ejemplo.com', excluir });
+      assert.equal(status, 200);
+      assert.deepEqual(cuerpo.duplicados, { email: 'Ese email ya está registrado.' }, excluir);
+    }
   });
 
   test('sin parámetros responde vacío', async () => {
@@ -563,6 +751,27 @@ describe('filtro por fecha de registro', () => {
     assert.equal(await indices(), 1);
     await prepararTabla(); // correrlo de nuevo no rompe nada
     assert.equal(await indices(), 1);
+  });
+
+  test('una tabla sin la columna version la recibe al arrancar, sin tocar los datos', async () => {
+    const { prepararTabla } = require('../../src/config/db');
+    const columnas = async () =>
+      (await entorno.pool().query("SHOW COLUMNS FROM personas LIKE 'version'"))[0].length;
+
+    await entorno.pool().query('ALTER TABLE personas DROP COLUMN version'); // como estaba en v2
+    assert.equal(await columnas(), 0);
+    await prepararTabla();
+    assert.equal(await columnas(), 1);
+    await prepararTabla(); // correrlo de nuevo no rompe nada
+    assert.equal(await columnas(), 1);
+
+    // Las filas que ya estaban siguen ahí, en la versión 1, y se pueden editar.
+    const { cuerpo } = await listar();
+    assert.equal(cuerpo.total, 4);
+    assert.ok(cuerpo.items.every((p) => p.version === 1));
+    assert.equal(cuerpo.items.find((p) => p.nombre === 'Noche Uruguaya').creadoEn, '2026-12-04T02:30:00Z');
+    const { status } = await editar(cuerpo.items[0].id, { nombre: 'Editado', email: cuerpo.items[0].email, version: 1 });
+    assert.equal(status, 200);
   });
 });
 

@@ -45,8 +45,10 @@ const pool = mysql.createPool({
 });
 
 // Crea la tabla si no existe (CREATE TABLE IF NOT EXISTS de db/schema.sql).
-// Si la tabla ya existía de una versión anterior, le agrega el índice de la
-// fecha: MySQL no tiene "ADD INDEX IF NOT EXISTS", así que se consulta antes.
+// Si la tabla ya existía de una versión anterior, le agrega lo que le falte: el
+// índice de la fecha y la columna version. MySQL no tiene "ADD INDEX IF NOT
+// EXISTS" ni "ADD COLUMN IF NOT EXISTS", así que se consulta antes. Los datos
+// existentes no se tocan: las filas viejas arrancan en la versión 1.
 async function prepararTabla() {
   const sql = fs.readFileSync(path.join(__dirname, '..', '..', 'db', 'schema.sql'), 'utf8');
   await pool.query(sql);
@@ -54,6 +56,10 @@ async function prepararTabla() {
     "SELECT COUNT(*) AS existe FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'personas' AND index_name = 'idx_personas_creado_en'"
   );
   if (!existe) await pool.query('ALTER TABLE personas ADD INDEX idx_personas_creado_en (creado_en)');
+  const [[{ tieneVersion }]] = await pool.query(
+    "SELECT COUNT(*) AS tieneVersion FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'personas' AND column_name = 'version'"
+  );
+  if (!tieneVersion) await pool.query('ALTER TABLE personas ADD COLUMN version INT UNSIGNED NOT NULL DEFAULT 1');
 }
 
 module.exports = { pool, prepararTabla };

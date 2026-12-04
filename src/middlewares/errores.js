@@ -15,6 +15,13 @@ function manejarErrores(err, req, res, next) {
   if (err && err.name === 'ErrorValidacion') {
     return res.status(err.status).json({ errores: err.errores });
   }
+  // Mismo formato que el 404 de rutas inexistentes.
+  if (err && err.name === 'ErrorNoEncontrado') {
+    return res.status(404).json({ errores: { general: err.message } });
+  }
+  if (err && err.name === 'ErrorConflicto') {
+    return res.status(409).json({ errores: { general: err.message }, persona: err.persona });
+  }
   if (err && err.type === 'entity.parse.failed') {
     return res.status(400).json({ errores: { general: 'Los datos enviados no son válidos.' } });
   }

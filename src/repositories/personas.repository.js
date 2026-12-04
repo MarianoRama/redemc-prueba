@@ -4,7 +4,7 @@
 // Siempre con parámetros (?) para evitar inyección SQL.
 const { pool } = require('../config/db');
 
-const COLUMNAS = 'id, nombre, email, telefono, creado_en';
+const COLUMNAS = 'id, nombre, email, telefono, creado_en, version';
 
 // Fecha de JavaScript al formato de DATETIME de MySQL, en UTC.
 const aDatetime = (fecha) => fecha.toISOString().slice(0, 19).replace('T', ' ');
@@ -49,10 +49,11 @@ async function listar(criterios, limite, desplazamiento) {
 }
 
 // Devuelve las filas que ya usan ese email (sin distinguir mayúsculas, por la
-// collation de la columna) o ese teléfono.
+// collation de la columna) o ese teléfono. Trae el id para que, al editar, el
+// service pueda no contar al propio contacto.
 async function buscarPorEmailOTelefono(email, telefono) {
   const [filas] = await pool.execute(
-    'SELECT email, telefono FROM personas WHERE email = ? OR (? IS NOT NULL AND telefono = ?) LIMIT 5',
+    'SELECT id, email, telefono FROM personas WHERE email = ? OR (? IS NOT NULL AND telefono = ?) LIMIT 5',
     [email, telefono, telefono]
   );
   return filas;
@@ -64,6 +65,18 @@ async function insertar({ nombre, email, telefono }) {
     [nombre, email, telefono]
   );
   return resultado.insertId;
+}
+
+// Edición con concurrencia optimista: solo actualiza si la versión sigue siendo
+// la que tenía quien editó, y la sube en el mismo UPDATE. Devuelve true si
+// actualizó; false si el contacto no existe o alguien lo cambió antes.
+// creado_en y el id no se tocan: el contacto conserva su lugar en el listado.
+async function actualizar(id, version, { nombre, email, telefono }) {
+  const [resultado] = await pool.execute(
+    'UPDATE personas SET nombre = ?, email = ?, telefono = ?, version = version + 1 WHERE id = ? AND version = ?',
+    [nombre, email, telefono, id, version]
+  );
+  return resultado.affectedRows > 0;
 }
 
 async function obtenerPorId(id) {
@@ -95,6 +108,7 @@ module.exports = {
   listar,
   buscarPorEmailOTelefono,
   insertar,
+  actualizar,
   obtenerPorId,
   idMaximo,
   listarDespuesDe,

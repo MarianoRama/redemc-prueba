@@ -50,4 +50,15 @@ const limitarListado = rateLimit({
   message: { errores: { general: 'Demasiadas consultas seguidas. Esperá un minuto.' } },
 });
 
-module.exports = { cabeceras, limitarAltas, limitarConsultas, limitarListado };
+// Ediciones y borrados comparten un mismo tope, igual al de las altas, para que
+// nadie pueda reescribir o vaciar la tabla en masa. Se lee en cada pedido para
+// que las pruebas puedan cambiarlo.
+const limitarCambios = rateLimit({
+  windowMs: 60 * 1000,
+  limit: () => Number(process.env.LIMITE_CAMBIOS_POR_MINUTO) || 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { errores: { general: 'Demasiados cambios seguidos. Esperá un minuto y probá de nuevo.' } },
+});
+
+module.exports = { cabeceras, limitarAltas, limitarConsultas, limitarListado, limitarCambios };

@@ -14,10 +14,18 @@ async function crear(req, res) {
   res.status(201).json({ persona });
 }
 
-async function disponibilidad(req, res) {
-  const email = typeof req.query.email === 'string' ? req.query.email : undefined;
-  const telefono = typeof req.query.telefono === 'string' ? req.query.telefono : undefined;
-  res.json({ duplicados: await servicio.verificarDisponibilidad({ email, telefono }) });
+// El id llega como texto de la URL; el service valida su formato.
+async function actualizar(req, res) {
+  const persona = await servicio.actualizar(req.params.id, req.body, { origen: idCliente(req.get('X-Cliente-Id')) });
+  res.json({ persona });
 }
 
-module.exports = { listar, crear, disponibilidad };
+async function disponibilidad(req, res) {
+  const texto = (valor) => (typeof valor === 'string' ? valor : undefined);
+  const { email, telefono, excluir } = req.query;
+  res.json({
+    duplicados: await servicio.verificarDisponibilidad({ email: texto(email), telefono: texto(telefono), excluir: texto(excluir) }),
+  });
+}
+
+module.exports = { listar, crear, actualizar, disponibilidad };

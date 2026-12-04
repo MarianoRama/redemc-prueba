@@ -25,6 +25,7 @@ process.env.DB_NAME = BASE_PRUEBAS;
 process.env.LIMITE_ALTAS_POR_MINUTO = '100000';
 process.env.LIMITE_CONSULTAS_POR_MINUTO = '100000';
 process.env.LIMITE_LISTADO_POR_MINUTO = '100000';
+process.env.LIMITE_CAMBIOS_POR_MINUTO = '100000';
 process.env.MAX_CONEXIONES_SSE_POR_IP = '100000';
 
 const conexion = {
