@@ -10,7 +10,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test"
+    "test": "node --test \"test/unit/**/*.test.js\"",
+    "test:integracion": "node --env-file=.env.example --test --test-concurrency=1 \"test/integracion/**/*.test.js\"",
+    "test:todo": "npm test && npm run test:integracion"
   },
   "license": "MIT",
   "dependencies": {

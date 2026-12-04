@@ -102,7 +102,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const limitarAltas = rateLimit({
   windowMs: 60 * 1000,
-  limit: 30,
+  // 30 altas por minuto por IP. Configurable para las pruebas, que hacen muchas seguidas.
+  limit: Number(process.env.LIMITE_ALTAS_POR_MINUTO) || 30,
   standardHeaders: true,
   legacyHeaders: false,
   message: { errores: { general: 'Demasiados intentos seguidos. Esperá un minuto y probá de nuevo.' } },

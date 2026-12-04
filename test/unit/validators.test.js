@@ -3,7 +3,7 @@
 // Pruebas de las reglas del enunciado. Se corren con: npm test
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validarNombre, validarEmail, validarTelefono, validarPersona } = require('../public/js/validators');
+const { validarNombre, validarEmail, validarTelefono, validarPersona } = require('../../public/js/validators');
 
 const esValido = (r) => r.error === null;
 
