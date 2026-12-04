@@ -93,21 +93,6 @@ async function obtenerPorId(id) {
   return fila || null;
 }
 
-// Id más alto registrado (0 si la tabla está vacía).
-async function idMaximo() {
-  const [[{ maximo }]] = await pool.query('SELECT COALESCE(MAX(id), 0) AS maximo FROM personas');
-  return Number(maximo);
-}
-
-// Personas registradas después de cierto id, de la más vieja a la más nueva.
-async function listarDespuesDe(id, limite) {
-  const [filas] = await pool.execute(
-    'SELECT ' + COLUMNAS + ' FROM personas WHERE id > ? ORDER BY id ASC LIMIT ' + Number(limite),
-    [id]
-  );
-  return filas;
-}
-
 async function verificarConexion() {
   await pool.query('SELECT 1');
 }
@@ -120,7 +105,5 @@ module.exports = {
   actualizar,
   eliminar,
   obtenerPorId,
-  idMaximo,
-  listarDespuesDe,
   verificarConexion,
 };

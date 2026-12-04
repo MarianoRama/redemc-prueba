@@ -595,71 +595,174 @@ describe('sincronización en tiempo real (SSE)', () => {
     otra.cerrar();
   });
 
-  test('al conectarse, el servidor marca desde qué id arranca', async () => {
-    const { cuerpo } = await crear(ana);
+  const canal = require('../../src/eventos');
+  const RE_ID_EVENTO = /^[a-z0-9]{8}-\d+$/;
+  const idDe = (secuencia) => canal.instancia + '-' + secuencia;
+  const secuenciaDe = (id) => Number(id.split('-')[1]);
+
+  // Manda un cambio con X-Cliente-Id, como lo hace el navegador.
+  const comoCliente = (cliente) => ({ 'X-Cliente-Id': cliente });
+  async function crearComo(cliente, datos) {
+    const res = await fetch(entorno.url() + '/api/personas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...comoCliente(cliente) },
+      body: JSON.stringify(datos),
+    });
+    return (await res.json()).persona;
+  }
+
+  test('al conectarse, el servidor marca desde qué evento arranca (instancia-secuencia)', async () => {
+    await crear(ana);
     const conexion = await escuchar('pestana-nueva-1');
     await esperar(200);
-    assert.deepEqual(conexion.mensajes[0], { tipo: 'conectado', id: String(cuerpo.persona.id), datos: {} });
+    assert.deepEqual(conexion.mensajes[0], { tipo: 'conectado', id: idDe(canal.secuenciaActual()), datos: {} });
+    assert.match(conexion.mensajes[0].id, RE_ID_EVENTO);
     conexion.cerrar();
   });
 
-  test('cada aviso lleva el id de la persona', async () => {
+  test('cada aviso lleva la instancia y una secuencia que sube de a uno', async () => {
     const conexion = await escuchar();
+    await esperar(100);
+    const inicial = secuenciaDe(conexion.mensajes[0].id);
     const { cuerpo } = await crear(ana);
+    await editar(cuerpo.persona.id, { ...ana, nombre: 'Ana Editada', version: 1 });
+    await eliminar(cuerpo.persona.id);
     await esperar(200);
-    const aviso = conexion.mensajes.find((m) => m.tipo === 'persona-creada');
-    assert.equal(aviso.id, String(cuerpo.persona.id));
+    assert.deepEqual(
+      conexion.mensajes.slice(1).map((m) => [m.tipo, m.id]),
+      [
+        ['persona-creada', idDe(inicial + 1)],
+        ['persona-actualizada', idDe(inicial + 2)],
+        ['persona-eliminada', idDe(inicial + 3)],
+      ]
+    );
     conexion.cerrar();
   });
 
-  test('al reconectar con Last-Event-ID recupera lo registrado mientras estuvo desconectado', async () => {
-    const { cuerpo: primero } = await crear(ana);
-    // "Desconectado": se registran dos personas sin nadie escuchando.
-    const { cuerpo: b } = await crear({ nombre: 'Bruno Silva', email: 'bruno@ejemplo.com' });
-    const { cuerpo: c } = await crear({ nombre: 'Carla Ruiz', email: 'carla@ejemplo.com' });
+  test('avisa a los demás de una edición (con la persona) y de un borrado (con el id), pero no a quien lo hizo', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    const propia = await escuchar('pestana-edita-1');
+    const otra = await escuchar('pestana-mira-22');
+    await esperar(100);
 
-    const conexion = await escuchar('pestana-vuelve-1', { cabeceras: { 'Last-Event-ID': String(primero.persona.id) } });
+    const editada = await editar(alta.persona.id, { ...ana, nombre: 'Ana Editada', version: 1 }, comoCliente('pestana-edita-1'));
+    assert.equal(editada.status, 200);
+    const borrado = await eliminar(alta.persona.id, { cabeceras: comoCliente('pestana-edita-1') });
+    assert.equal(borrado.status, 204);
     await esperar(200);
-    assert.deepEqual(conexion.recibidos, [b.persona, c.persona]); // en orden y sin repetir el que ya tenía
-    assert.ok(!conexion.mensajes.some((m) => m.tipo === 'conectado'));
+
+    const sinConectado = (c) => c.mensajes.filter((m) => m.tipo !== 'conectado');
+    assert.deepEqual(sinConectado(propia), []);
+    assert.deepEqual(
+      sinConectado(otra).map((m) => [m.tipo, m.datos]),
+      [
+        ['persona-actualizada', editada.cuerpo.persona],
+        ['persona-eliminada', { id: alta.persona.id }],
+      ]
+    );
+    propia.cerrar();
+    otra.cerrar();
+  });
+
+  test('una edición o un borrado rechazados no generan aviso', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    const conexion = await escuchar();
+    await esperar(100);
+    await editar(alta.persona.id, { ...ana, nombre: '', version: 1 }); // 422
+    await editar(alta.persona.id, { ...ana, version: 7 }); // 409
+    await eliminar(alta.persona.id, { consulta: 'version=7' }); // 409
+    await eliminar('999'); // 404
+    await esperar(200);
+    assert.deepEqual(conexion.mensajes.map((m) => m.tipo), ['conectado']);
+    conexion.cerrar();
+  });
+
+  test('al reconectar con Last-Event-ID reenvía en orden altas, ediciones y borrados, salvo los propios', async () => {
+    const { cuerpo: primero } = await crear(ana);
+    const desde = idDe(canal.secuenciaActual());
+    // "Desconectado": pasan cosas sin que la pestaña escuche, algunas hechas por ella.
+    const { cuerpo: b } = await crear({ nombre: 'Bruno Silva', email: 'bruno@ejemplo.com' });
+    const { cuerpo: editada } = await editar(primero.persona.id, { ...ana, nombre: 'Ana Editada', version: 1 });
+    await crearComo('pestana-vuelve-1', { nombre: 'Propia Alta', email: 'propia@ejemplo.com' });
+    await eliminar(b.persona.id);
+
+    const conexion = await escuchar('pestana-vuelve-1', { cabeceras: { 'Last-Event-ID': desde } });
+    await esperar(200);
+    assert.deepEqual(
+      conexion.mensajes.map((m) => [m.tipo, m.datos]),
+      [
+        ['persona-creada', b.persona],
+        ['persona-actualizada', editada.persona],
+        ['persona-eliminada', { id: b.persona.id }],
+      ]
+    );
+    // Los ids siguen la secuencia: la propia (que no se reenvía) deja su hueco.
+    assert.deepEqual(conexion.mensajes.map((m) => secuenciaDe(m.id) - secuenciaDe(desde)), [1, 2, 4]);
 
     // Y sigue recibiendo lo nuevo.
     const { cuerpo: d } = await crear({ nombre: 'Diego Paz', email: 'diego@ejemplo.com' });
     await esperar(200);
-    assert.deepEqual(conexion.recibidos.at(-1), d.persona);
+    assert.deepEqual(conexion.mensajes.at(-1), { tipo: 'persona-creada', id: idDe(canal.secuenciaActual()), datos: d.persona });
     conexion.cerrar();
   });
 
   test('también recupera con ?ultimo= (conexión nueva tras un rechazo)', async () => {
-    const { cuerpo: primero } = await crear(ana);
+    await crear(ana);
+    const desde = idDe(canal.secuenciaActual());
     const { cuerpo: b } = await crear({ nombre: 'Bruno Silva', email: 'bruno@ejemplo.com' });
-    const conexion = await escuchar(null, { consulta: 'ultimo=' + primero.persona.id });
+    const conexion = await escuchar(null, { consulta: 'ultimo=' + desde });
     await esperar(200);
     assert.deepEqual(conexion.recibidos, [b.persona]);
     conexion.cerrar();
   });
 
-  test('si se perdieron más de 100, pide resincronizar en vez de mandarlos todos', async () => {
-    const valores = [];
-    for (let i = 0; i < 102; i++) valores.push(['Lote', 'lote' + i + '@ejemplo.com']);
-    await entorno.pool().query('INSERT INTO personas (nombre, email) VALUES ?', [valores]);
-
-    const conexion = await escuchar(null, { cabeceras: { 'Last-Event-ID': '0' } });
-    await esperar(300);
-    assert.equal(conexion.recibidos.length, 0);
-    const aviso = conexion.mensajes.find((m) => m.tipo === 'resincronizar');
-    assert.ok(aviso);
-    assert.equal(aviso.id, '102');
+  test('si ya tiene todo, al reconectar no recibe nada', async () => {
+    await crear(ana);
+    const conexion = await escuchar(null, { cabeceras: { 'Last-Event-ID': idDe(canal.secuenciaActual()) } });
+    await esperar(200);
+    assert.deepEqual(conexion.mensajes, []);
     conexion.cerrar();
   });
 
-  test('un Last-Event-ID inválido se toma como conexión nueva', async () => {
+  test('si el servidor se reinició (otra instancia), pide resincronizar', async () => {
     await crear(ana);
-    for (const valor of ['abc', '-1', '1e9', '99999999999']) {
+    const otraInstancia = (canal.instancia === 'zzzzzzzz' ? 'yyyyyyyy' : 'zzzzzzzz') + '-1';
+    const conexion = await escuchar(null, { cabeceras: { 'Last-Event-ID': otraInstancia } });
+    await esperar(200);
+    assert.deepEqual(conexion.mensajes, [{ tipo: 'resincronizar', id: idDe(canal.secuenciaActual()), datos: {} }]);
+    conexion.cerrar();
+  });
+
+  test('una secuencia mayor que la actual pide resincronizar', async () => {
+    const conexion = await escuchar(null, { cabeceras: { 'Last-Event-ID': idDe(canal.secuenciaActual() + 5) } });
+    await esperar(200);
+    assert.deepEqual(conexion.mensajes.map((m) => m.tipo), ['resincronizar']);
+    conexion.cerrar();
+  });
+
+  test('si se perdieron eventos que ya salieron del búfer, pide resincronizar en vez de mandar una parte', async () => {
+    const desde = canal.secuenciaActual();
+    // Se publican directo en el canal: alcanza con llenar el búfer.
+    for (let i = 0; i <= canal.TAMANO_BUFER; i++) canal.publicar('persona-eliminada', { id: 100000 + i }, null);
+
+    const perdido = await escuchar(null, { cabeceras: { 'Last-Event-ID': idDe(desde) } });
+    // Justo en el borde del búfer todavía se puede reconstruir.
+    const enElBorde = await escuchar(null, { cabeceras: { 'Last-Event-ID': idDe(desde + 1) } });
+    await esperar(300);
+    assert.deepEqual(perdido.mensajes, [{ tipo: 'resincronizar', id: idDe(canal.secuenciaActual()), datos: {} }]);
+    assert.equal(enElBorde.mensajes.length, canal.TAMANO_BUFER);
+    assert.equal(enElBorde.mensajes[0].id, idDe(desde + 2));
+    perdido.cerrar();
+    enElBorde.cerrar();
+  });
+
+  test('un Last-Event-ID mal formado se toma como conexión nueva', async () => {
+    await crear(ana);
+    const sec = canal.secuenciaActual();
+    for (const valor of ['abc', '-1', '42', '1e9', canal.instancia, canal.instancia + '-', 'ABCDEFGH-1', canal.instancia + '-1.5', 'a'.repeat(17) + '-1', canal.instancia + '-99999999999', canal.instancia + ' -1']) {
       const conexion = await escuchar(null, { cabeceras: { 'Last-Event-ID': valor } });
-      await esperar(150);
-      assert.equal(conexion.mensajes[0].tipo, 'conectado', valor);
-      assert.equal(conexion.recibidos.length, 0);
+      await esperar(100);
+      assert.deepEqual(conexion.mensajes, [{ tipo: 'conectado', id: idDe(sec), datos: {} }], valor);
       conexion.cerrar();
     }
   });
@@ -690,10 +793,8 @@ describe('sincronización en tiempo real (SSE)', () => {
 
   test('un X-Cliente-Id con formato inválido se ignora (el alta queda sin origen)', async () => {
     // Se escucha el canal interno de eventos para ver con qué origen se avisó.
-    const eventos = require('../../src/eventos');
     const origenes = [];
-    const anotar = ({ origen }) => origenes.push(origen);
-    eventos.on('persona-creada', anotar);
+    const dejarDeEscuchar = canal.suscribir(({ origen }) => origenes.push(origen));
     try {
       for (const [i, id] of ['corto', 'con espacio 123', 'x'.repeat(65), 'pestana-valida-1'].entries()) {
         const res = await fetch(entorno.url() + '/api/personas', {
@@ -704,7 +805,7 @@ describe('sincronización en tiempo real (SSE)', () => {
         assert.equal(res.status, 201, id);
       }
     } finally {
-      eventos.off('persona-creada', anotar);
+      dejarDeEscuchar();
     }
     assert.deepEqual(origenes, [null, null, null, 'pestana-valida-1']);
   });

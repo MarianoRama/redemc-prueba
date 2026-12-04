@@ -112,7 +112,7 @@ async function crear(datos, { origen = null } = {}) {
   }
 
   const persona = serializar(await repositorio.obtenerPorId(id));
-  eventos.emit('persona-creada', { persona, origen });
+  eventos.publicar('persona-creada', persona, origen);
   return persona;
 }
 
@@ -148,7 +148,7 @@ async function actualizar(idTexto, datos, { origen = null } = {}) {
   if (!actualizado) await lanzarNoExisteOConflicto(id);
 
   const persona = serializar(await repositorio.obtenerPorId(id));
-  eventos.emit('persona-actualizada', { persona, origen });
+  eventos.publicar('persona-actualizada', persona, origen);
   return persona;
 }
 
@@ -163,7 +163,7 @@ async function eliminar(idTexto, { version: versionTexto, origen = null } = {}) 
     if (version === null) throw new ErrorValidacion({ general: MENSAJE_SIN_VERSION });
   }
   if (!(await repositorio.eliminar(id, version))) await lanzarNoExisteOConflicto(id);
-  eventos.emit('persona-eliminada', { id, origen });
+  eventos.publicar('persona-eliminada', { id }, origen);
 }
 
 // Cuando un UPDATE o DELETE condicionado no tocó ninguna fila: si el contacto
@@ -192,16 +192,4 @@ async function verificarDisponibilidad({ email, telefono, excluir }) {
   return buscarDuplicados({ email: datos.email || null, telefono: datos.telefono || null }, excluirId);
 }
 
-// Para la reconexión del tiempo real: lo registrado después del último aviso
-// que recibió el navegador. Si se perdió demasiado, no se manda todo: se avisa
-// que está incompleto y el navegador vuelve a pedir el listado.
-const MAX_RECUPERAR = 100;
-
-async function registradasDespuesDe(id) {
-  const filas = await repositorio.listarDespuesDe(id, MAX_RECUPERAR + 1);
-  return { personas: filas.slice(0, MAX_RECUPERAR).map(serializar), incompleto: filas.length > MAX_RECUPERAR };
-}
-
-const ultimoId = () => repositorio.idMaximo();
-
-module.exports = { listar, crear, actualizar, eliminar, verificarDisponibilidad, registradasDespuesDe, ultimoId, POR_PAGINA };
+module.exports = { listar, crear, actualizar, eliminar, verificarDisponibilidad, POR_PAGINA };
