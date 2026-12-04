@@ -8,6 +8,7 @@
   --texto-suave: #5b6b7a;
   --nuevo: #e5f4ee;
   --alerta: #b26a00;
+  --peligro: #c22f3f;
 }
 
 [data-bs-theme='dark'] {
@@ -20,6 +21,7 @@
   --texto-suave: #98a8b8;
   --nuevo: #173a2c;
   --alerta: #e3a33b;
+  --peligro: #ff7b86;
 }
 
 body {
@@ -345,6 +347,15 @@ body {
   outline: 2px solid var(--acento);
   outline-offset: 1px;
 }
+/* La papelera solo toma el color de peligro al apuntarla. */
+.item__accion--eliminar:hover,
+.item__accion--eliminar:focus-visible {
+  color: var(--peligro);
+  background: color-mix(in srgb, var(--peligro) 12%, transparent);
+}
+.item__accion--eliminar:focus-visible {
+  outline-color: var(--peligro);
+}
 .item__accion:disabled {
   cursor: not-allowed;
 }
@@ -450,6 +461,59 @@ body {
   font-weight: 600;
   animation: aparecer 0.25s ease-out;
 }
+/* Modal de confirmación de borrado (<dialog> nativo). El relleno va en un
+   contenedor interno para que un clic en el fondo oscuro se distinga de un
+   clic adentro del cuadro. */
+.dialogo {
+  width: min(26rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--texto);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+}
+.dialogo::backdrop {
+  background: rgba(8, 16, 24, 0.55);
+}
+.dialogo[open] {
+  animation: aparecer 0.2s ease-out;
+}
+.dialogo__contenido {
+  padding: 1.25rem;
+}
+.dialogo__titulo {
+  font-size: 1.15rem;
+  font-weight: 650;
+  margin: 0 0 0.6rem;
+}
+.dialogo__texto {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+.dialogo__error {
+  font-size: 0.9rem;
+  padding: 0.5rem 0.75rem;
+}
+.dialogo__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.dialogo__acciones .btn {
+  min-width: 6.5rem;
+  min-height: 2.75rem;
+  border-radius: 10px;
+  font-weight: 600;
+}
+@media (max-width: 400px) {
+  .dialogo__acciones .btn {
+    flex: 1 1 0;
+  }
+}
+
 /* Avisos que no son un éxito (por ejemplo, el contacto ya no existe). */
 .toast-aviso--alerta {
   background: #8f5200;
@@ -458,6 +522,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .item--nuevo,
   .aviso-edicion,
+  .dialogo[open],
   .toast-aviso {
     animation: none;
   }

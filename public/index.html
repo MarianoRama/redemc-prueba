@@ -115,6 +115,22 @@
       </div>
     </main>
 
+    <!-- Confirmación de borrado. <dialog> nativo: con showModal() el navegador
+         encierra el foco adentro, cierra con Esc y deja inerte el resto. -->
+    <dialog id="dialogo-eliminar" class="dialogo" aria-labelledby="dialogo-eliminar-titulo" aria-describedby="dialogo-eliminar-texto">
+      <div class="dialogo__contenido">
+        <h2 id="dialogo-eliminar-titulo" class="dialogo__titulo">¿Eliminar contacto?</h2>
+        <p id="dialogo-eliminar-texto" class="dialogo__texto">
+          Vas a eliminar a <strong id="dialogo-eliminar-nombre"></strong>. Esta acción no se puede deshacer.
+        </p>
+        <div id="dialogo-eliminar-error" class="alert alert-warning dialogo__error" role="alert" hidden></div>
+        <div class="dialogo__acciones">
+          <button type="button" id="dialogo-eliminar-cancelar" class="btn btn-outline-secondary">Cancelar</button>
+          <button type="button" id="dialogo-eliminar-confirmar" class="btn btn-danger">Eliminar</button>
+        </div>
+      </div>
+    </dialog>
+
     <div class="toast-zona">
       <div id="toast" class="toast-aviso" role="status" aria-atomic="true" hidden></div>
     </div>

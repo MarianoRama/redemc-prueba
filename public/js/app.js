@@ -482,6 +482,8 @@
   const ICONOS = {
     // Lápiz
     editar: ['M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z', 'M15 5l4 4'],
+    // Papelera
+    eliminar: ['M3 6h18', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6', 'M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2', 'M10 11v6', 'M14 11v6'],
   };
 
   function crearIcono(nombre) {
@@ -532,7 +534,10 @@
     cuando.dateTime = persona.creadoEn;
 
     const acciones = crear('div', 'item__acciones');
-    acciones.append(crearBotonAccion('editar', 'Editar ' + persona.nombre));
+    acciones.append(
+      crearBotonAccion('editar', 'Editar ' + persona.nombre),
+      crearBotonAccion('eliminar', 'Eliminar ' + persona.nombre)
+    );
 
     item.append(avatar, cuerpo, cuando, acciones);
     if (estado.edicion && estado.edicion.id === persona.id) item.classList.add('item--editando');
@@ -581,11 +586,28 @@
     const persona = estado.enPantalla.get(Number(boton.closest('.item').dataset.id));
     if (!persona) return;
     if (boton.dataset.accion === 'editar') entrarEdicion(persona);
+    else if (boton.dataset.accion === 'eliminar') pedirConfirmacionEliminar(persona, boton);
   });
 
   function dibujarLista(respuesta, idNuevo) {
+    // Si el foco estaba en un botón de una fila, se recuerda para no perderlo
+    // al redibujar (por ejemplo, después de eliminar o de un aviso por SSE).
+    const activo = document.activeElement;
+    const filaActiva = lista.contains(activo) && activo.dataset.accion ? activo.closest('.item') : null;
+    const foco = filaActiva
+      ? { id: filaActiva.dataset.id, accion: activo.dataset.accion, indice: Array.from(lista.children).indexOf(filaActiva) }
+      : null;
+
     lista.replaceChildren(...respuesta.items.map((p) => crearItem(p, p.id === idNuevo)));
     estado.enPantalla = new Map(respuesta.items.map((p) => [p.id, p]));
+
+    // El foco vuelve al mismo botón del mismo contacto; si ya no está (lo
+    // borraron), al de la fila que quedó en su lugar; con la lista vacía, al buscador.
+    if (foco) {
+      const fila = filaDe(foco.id) || lista.children[Math.min(foco.indice, lista.children.length - 1)];
+      const boton = fila && fila.querySelector('[data-accion="' + foco.accion + '"]');
+      (boton || buscar).focus();
+    }
 
     // Si el contacto que se edita vino con una versión más nueva (por ejemplo,
     // después de resincronizar), se avisa igual que con el SSE.
@@ -643,6 +665,119 @@
 
   btnAnterior.addEventListener('click', () => cargarLista(estado.pagina - 1));
   btnSiguiente.addEventListener('click', () => cargarLista(estado.pagina + 1));
+
+  // --- Eliminación -----------------------------------------------------------
+  // La papelera abre un <dialog> nativo de confirmación. El borrado viaja con
+  // la versión que se ve en pantalla: si otra persona cambió el contacto
+  // mientras tanto, el servidor no lo borra y se pide confirmar de nuevo con
+  // los datos actuales (así nadie borra algo distinto de lo que vio).
+  const dialogo = $('dialogo-eliminar');
+  const dialogoNombre = $('dialogo-eliminar-nombre');
+  const dialogoError = $('dialogo-eliminar-error');
+  const dialogoCancelar = $('dialogo-eliminar-cancelar');
+  const dialogoConfirmar = $('dialogo-eliminar-confirmar');
+
+  let aEliminar = null; // { id, version } del contacto del modal abierto
+  let abridorDialogo = null; // botón que abrió el modal, para devolverle el foco
+  let eliminando = false;
+
+  function mostrarErrorDialogo(mensaje) {
+    dialogoError.textContent = mensaje || '';
+    dialogoError.hidden = !mensaje;
+  }
+
+  function dialogoOcupado(si) {
+    eliminando = si;
+    dialogoCancelar.disabled = si;
+    dialogoConfirmar.disabled = si;
+    dialogoConfirmar.textContent = si ? 'Eliminando...' : 'Eliminar';
+    dialogo.setAttribute('aria-busy', String(si));
+  }
+
+  function pedirConfirmacionEliminar(persona, boton) {
+    aEliminar = { id: persona.id, version: persona.version };
+    abridorDialogo = boton;
+    dialogoNombre.textContent = persona.nombre; // textContent: el nombre nunca se interpreta como HTML
+    mostrarErrorDialogo('');
+    dialogo.showModal();
+    // Foco inicial en Cancelar: un Enter apurado no borra nada.
+    dialogoCancelar.focus();
+  }
+
+  function cerrarDialogo() {
+    if (dialogo.open) dialogo.close();
+  }
+
+  // Al cerrar (Cancelar, Esc, clic afuera o después de borrar), el foco vuelve
+  // a la papelera que abrió el modal. Si esa fila se redibujó, a la papelera
+  // del mismo contacto; si ya no está, a la primera de la lista o al buscador.
+  dialogo.addEventListener('close', () => {
+    const id = aEliminar && aEliminar.id;
+    aEliminar = null;
+    let destino = abridorDialogo && abridorDialogo.isConnected ? abridorDialogo : null;
+    if (!destino) {
+      const fila = filaDe(id);
+      destino = (fila && fila.querySelector('.item__accion--eliminar')) || lista.querySelector('.item__accion') || buscar;
+    }
+    abridorDialogo = null;
+    destino.focus();
+  });
+
+  // Mientras se está borrando, Esc no cierra: la respuesta decide qué pasa.
+  dialogo.addEventListener('cancel', (evento) => {
+    if (eliminando) evento.preventDefault();
+  });
+
+  // Clic en el fondo oscuro: el relleno está en un contenedor interno, así que
+  // el propio <dialog> solo es el destino del clic cuando se toca afuera.
+  dialogo.addEventListener('click', (evento) => {
+    if (evento.target === dialogo && !eliminando) cerrarDialogo();
+  });
+
+  dialogoCancelar.addEventListener('click', cerrarDialogo);
+
+  dialogoConfirmar.addEventListener('click', async () => {
+    if (!aEliminar || eliminando) return;
+    const { id, version } = aEliminar;
+    mostrarErrorDialogo('');
+    dialogoOcupado(true);
+    const { ok, status, datos } = await pedir('/api/personas/' + id + '?' + new URLSearchParams({ version }), {
+      method: 'DELETE',
+      headers: { 'X-Cliente-Id': CLIENTE },
+    });
+    dialogoOcupado(false);
+    if (!aEliminar || aEliminar.id !== id) return; // el modal se cerró mientras tanto
+
+    if (ok || status === 404) {
+      // Borrado (o ya lo había borrado otro): si era el que se editaba, el
+      // formulario vuelve al alta. Se recarga la página con los mismos
+      // filtros; si quedó vacía, el servidor devuelve la anterior.
+      if (estado.edicion && estado.edicion.id === id) salirEdicion();
+      cerrarDialogo();
+      if (ok) avisar('Contacto eliminado');
+      else avisar('Ese contacto ya había sido eliminado.', 'alerta');
+      cargarLista(estado.paginaPedida);
+      return;
+    }
+
+    if (status === 409 && datos.persona) {
+      // Otra persona lo cambió: se muestra cómo quedó y se pide confirmar de
+      // nuevo, ahora con la versión actual.
+      aEliminar.version = datos.persona.version;
+      dialogoNombre.textContent = datos.persona.nombre;
+      mostrarErrorDialogo('Otra persona modificó este contacto. Confirmá de nuevo si querés eliminarlo.');
+      aplicarActualizacion(datos.persona);
+      if (estado.edicion && estado.edicion.id === id && datos.persona.version > versionConocida()) {
+        mostrarAvisoEdicion(datos.persona);
+      }
+      dialogoCancelar.focus();
+      return;
+    }
+
+    // Límite de intentos, sin conexión u otro error: el modal queda abierto.
+    mostrarErrorDialogo((datos.errores && datos.errores.general) || 'Ocurrió un error inesperado.');
+    dialogoConfirmar.focus();
+  });
 
   // -------------------------------------------------------------------------
   // 5. Buscador y filtro por fecha
@@ -869,6 +1004,22 @@
     aplicarActualizacion(persona);
   }
 
+  // Otra pestaña eliminó un contacto: se recarga la página actual (con los
+  // mismos filtros), porque los de las páginas siguientes se corren. Si era el
+  // que estaba editando o a punto de borrar, se avisa.
+  function alEliminarPersona(evento) {
+    const id = Number(JSON.parse(evento.data).id);
+    if (estado.edicion && estado.edicion.id === id) {
+      salirEdicion();
+      avisar('Este contacto fue eliminado por otra persona.', 'alerta');
+    }
+    if (aEliminar && aEliminar.id === id && !eliminando) {
+      cerrarDialogo();
+      avisar('Ese contacto ya había sido eliminado.', 'alerta');
+    }
+    recargarPagina();
+  }
+
   // Se perdieron demasiados mientras estaba desconectado para mandarlos uno por
   // uno: se vuelve a pedir la página actual. Fuera de la página 1, además, se
   // avisa sin número (puede haber altas que no entran en lo que se mira).
@@ -904,6 +1055,7 @@
       conectado: () => {},
       'persona-creada': alRecibirPersona,
       'persona-actualizada': alActualizarPersona,
+      'persona-eliminada': alEliminarPersona,
       resincronizar: alResincronizar,
     };
     Object.keys(manejadores).forEach((tipo) => {
