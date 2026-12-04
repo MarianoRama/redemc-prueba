@@ -7,6 +7,7 @@
   --texto: #1c2733;
   --texto-suave: #5b6b7a;
   --nuevo: #e5f4ee;
+  --alerta: #b26a00;
 }
 
 [data-bs-theme='dark'] {
@@ -18,6 +19,7 @@
   --texto: #e6edf3;
   --texto-suave: #98a8b8;
   --nuevo: #173a2c;
+  --alerta: #e3a33b;
 }
 
 body {
@@ -132,7 +134,14 @@ body {
   font-weight: 400;
 }
 
+/* Botones del formulario: en modo alta, Guardar ocupa todo el ancho; en modo
+   edición aparece Cancelar a la derecha y Guardar sigue siendo el más ancho. */
+.form-acciones {
+  display: flex;
+  gap: 0.5rem;
+}
 .boton-guardar {
+  flex: 2 1 0;
   border-radius: 10px;
   padding: 0.65rem 1rem;
   font-weight: 600;
@@ -155,6 +164,34 @@ body {
 }
 .boton-guardar:disabled {
   opacity: 0.7;
+}
+.boton-cancelar {
+  flex: 1 1 0;
+  border-radius: 10px;
+  padding: 0.65rem 1rem;
+  font-weight: 600;
+}
+
+/* Aviso dentro del formulario: otra pestaña cambió el contacto que se edita. */
+.aviso-edicion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+  margin-bottom: 1rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  border-left: 4px solid var(--alerta);
+  background: color-mix(in srgb, var(--alerta) 14%, transparent);
+  font-size: 0.9rem;
+  font-weight: 600;
+  animation: aparecer 0.25s ease-out;
+}
+.aviso-edicion__boton {
+  padding: 0 0.25rem;
+  font-weight: 600;
+  color: var(--acento);
 }
 
 /* Listado */
@@ -215,7 +252,7 @@ body {
 }
 .item {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0.85rem;
   padding: 0.75rem 0.9rem;
@@ -275,14 +312,83 @@ body {
   text-align: right;
   white-space: nowrap;
 }
+/* Botones de ícono de cada registro: discretos (color atenuado) hasta que se
+   pasa el mouse o llega el foco. Sin opacidad, para que el ícono conserve el
+   contraste mínimo de 3:1 en los dos temas. */
+.item__acciones {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.item__accion {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--texto-suave);
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.item__accion svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.item__accion:hover,
+.item__accion:focus-visible {
+  color: var(--acento);
+  background: color-mix(in srgb, var(--acento) 12%, transparent);
+}
+.item__accion:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 1px;
+}
+.item__accion:disabled {
+  cursor: not-allowed;
+}
+/* Fila del contacto que se está editando en el formulario. */
+.item--editando {
+  border-color: var(--acento);
+  box-shadow: 0 0 0 1px var(--acento);
+}
+.item--editando .item__accion--editar {
+  color: var(--acento);
+}
+
+/* En pantallas táctiles el área de cada botón llega a 44×44 px (pauta WCAG). */
+@media (pointer: coarse) {
+  .item__accion {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+/* Celular: el nombre y los datos usan todo el ancho; la fecha y los botones
+   comparten la segunda fila. */
 @media (max-width: 575px) {
   .item {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 0.2rem;
+  }
+  .item__cuerpo {
+    grid-column: 2 / 4;
   }
   .item__fecha {
     grid-column: 2;
+    grid-row: 2;
     text-align: left;
     white-space: normal;
+  }
+  .item__acciones {
+    grid-column: 3;
+    grid-row: 2;
+    margin: -0.35rem -0.45rem -0.5rem 0;
+  }
+  .item__accion {
+    width: 2.75rem;
+    height: 2.75rem;
   }
 }
 
@@ -344,9 +450,14 @@ body {
   font-weight: 600;
   animation: aparecer 0.25s ease-out;
 }
+/* Avisos que no son un éxito (por ejemplo, el contacto ya no existe). */
+.toast-aviso--alerta {
+  background: #8f5200;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .item--nuevo,
+  .aviso-edicion,
   .toast-aviso {
     animation: none;
   }

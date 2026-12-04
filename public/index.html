@@ -24,11 +24,17 @@
     <main class="container app-main">
       <div class="layout">
         <!-- Formulario -->
-        <section class="panel" aria-labelledby="titulo-form">
+        <section id="panel-form" class="panel" aria-labelledby="titulo-form">
           <h2 id="titulo-form" class="panel__title">Nuevo contacto</h2>
 
           <form id="form" novalidate autocomplete="off">
             <div id="error-general" class="alert alert-danger" role="alert" hidden></div>
+
+            <!-- Solo en modo edición: otra pestaña cambió el contacto que se está editando (SSE). -->
+            <div id="aviso-edicion" class="aviso-edicion" role="status" hidden>
+              <span id="aviso-edicion-texto">Otra persona modificó este contacto.</span>
+              <button type="button" id="aviso-edicion-cargar" class="btn btn-link btn-sm aviso-edicion__boton">Cargar datos nuevos</button>
+            </div>
 
             <div class="campo">
               <label for="nombre" class="form-label">Nombre <span class="obligatorio" aria-hidden="true">*</span></label>
@@ -57,10 +63,13 @@
               <div id="error-telefono" class="invalid-feedback" aria-live="polite"></div>
             </div>
 
-            <button type="submit" id="btn-guardar" class="btn btn-primary w-100 boton-guardar">
-              <span class="boton-guardar__texto">Guardar contacto</span>
-              <span class="spinner-border spinner-border-sm boton-guardar__spinner" aria-hidden="true" hidden></span>
-            </button>
+            <div class="form-acciones">
+              <button type="submit" id="btn-guardar" class="btn btn-primary boton-guardar">
+                <span class="boton-guardar__texto">Guardar contacto</span>
+                <span class="spinner-border spinner-border-sm boton-guardar__spinner" aria-hidden="true" hidden></span>
+              </button>
+              <button type="button" id="btn-cancelar-edicion" class="btn btn-outline-secondary boton-cancelar" hidden>Cancelar</button>
+            </div>
           </form>
         </section>
 
