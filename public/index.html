@@ -42,6 +42,11 @@
               <input type="email" id="email" name="email" class="form-control campo__input" required
                      placeholder="nombre@dominio.com" inputmode="email" aria-describedby="error-email" />
               <div id="error-email" class="invalid-feedback" aria-live="polite"></div>
+              <div id="sugerencia-email" class="sugerencia" role="status" hidden>
+                ¿Quisiste decir <strong id="sugerencia-email-texto"></strong>?
+                <button type="button" id="sugerencia-usar" class="btn btn-link btn-sm sugerencia__boton">Usar</button>
+                <button type="button" id="sugerencia-ignorar" class="btn btn-link btn-sm sugerencia__boton sugerencia__boton--secundario">Ignorar</button>
+              </div>
             </div>
 
             <div class="campo">
@@ -88,6 +93,7 @@
     </div>
 
     <script src="/js/validators.js"></script>
+    <script src="/js/sugerencias.js"></script>
     <script src="/js/app.js"></script>
   </body>
 </html>

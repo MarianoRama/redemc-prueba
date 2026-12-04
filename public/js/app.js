@@ -141,8 +141,40 @@
       clearTimeout(esperasDisponibilidad[campo]);
       esperasDisponibilidad[campo] = setTimeout(() => {
         comprobarDisponibilidad(campo);
+        if (campo === 'email') actualizarSugerencia();
       }, 500);
     });
+  });
+
+  // --- Sugerencia de email (Damerau-Levenshtein, ver sugerencias.js) --------
+  const cajaSugerencia = $('sugerencia-email');
+  const textoSugerencia = $('sugerencia-email-texto');
+  const ignoradas = new Set(); // emails para los que el usuario eligió "Ignorar"
+  let sugerenciaActual = null;
+
+  function actualizarSugerencia() {
+    const escrito = campos.email.value.trim();
+    const sugerida = validadores.email(escrito).error ? null : window.Sugerencias.sugerirEmail(escrito);
+    sugerenciaActual = sugerida && !ignoradas.has(escrito) ? sugerida : null;
+    textoSugerencia.textContent = sugerenciaActual || '';
+    cajaSugerencia.hidden = !sugerenciaActual;
+  }
+
+  campos.email.addEventListener('blur', actualizarSugerencia);
+
+  $('sugerencia-usar').addEventListener('click', () => {
+    if (!sugerenciaActual) return;
+    campos.email.value = sugerenciaActual;
+    actualizarSugerencia();
+    validarCampo('email');
+    comprobarDisponibilidad('email');
+    campos.email.focus();
+  });
+
+  $('sugerencia-ignorar').addEventListener('click', () => {
+    ignoradas.add(campos.email.value.trim());
+    actualizarSugerencia();
+    campos.email.focus();
   });
 
   function ocupado(si) {
@@ -193,6 +225,7 @@
     // filtro, para que el registro nuevo aparezca primero en la lista.
     form.reset();
     duplicados.email = duplicados.telefono = null;
+    actualizarSugerencia();
     Object.keys(campos).forEach((c) => {
       mostrarError(c, null);
       campos[c].classList.remove('is-valid');

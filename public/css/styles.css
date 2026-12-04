@@ -110,6 +110,28 @@ body {
 .invalid-feedback {
   font-size: 0.85rem;
 }
+/* Sugerencia de email ("¿Quisiste decir ...?") */
+.sugerencia {
+  margin-top: 0.4rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--acento) 10%, transparent);
+  color: var(--texto);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.sugerencia__boton {
+  padding: 0 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--acento);
+  vertical-align: baseline;
+}
+.sugerencia__boton--secundario {
+  color: var(--texto-suave);
+  font-weight: 400;
+}
+
 .boton-guardar {
   border-radius: 10px;
   padding: 0.65rem 1rem;
