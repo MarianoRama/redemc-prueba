@@ -65,7 +65,7 @@ test('email: rechaza formatos inválidos', () => {
 });
 
 test('teléfono: es opcional (vacío es válido y se guarda como null)', () => {
-  for (const telefono of ['', '   ', undefined]) {
+  for (const telefono of ['', undefined, null]) {
     const r = validarTelefono(telefono);
     assert.ok(esValido(r));
     assert.equal(r.valor, null);
@@ -89,6 +89,9 @@ test('teléfono: rechaza otros formatos', () => {
     '097-680-102', // con guiones
     '087680102', // no empieza con 09
     '09768010a', // con una letra
+    ' 097680102', // espacio al inicio: no se recorta, se informa
+    '097680102 ', // espacio al final
+    '   ', // solo espacios
   ];
   for (const telefono of invalidos) {
     assert.ok(!esValido(validarTelefono(telefono)), telefono);

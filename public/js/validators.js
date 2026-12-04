@@ -55,7 +55,9 @@
   }
 
   function validarTelefono(entrada) {
-    const valor = texto(entrada).trim();
+    // Sin trim(): la letra pide "sin espacios", así que un espacio al principio o
+    // al final es un error que se informa, no algo que se corrige en silencio.
+    const valor = texto(entrada);
     if (valor === '') return { valor: null, error: null }; // es opcional
     if (!RE_TELEFONO.test(valor)) {
       return {
