@@ -19,6 +19,16 @@ async function editar(id, datos, cabeceras = {}) {
   return { status: res.status, cuerpo: await res.json() };
 }
 
+// Borra por la API. "consulta" permite mandar ?version=.
+async function eliminar(id, { consulta = '', cabeceras = {} } = {}) {
+  const res = await fetch(entorno.url() + '/api/personas/' + id + (consulta ? '?' + consulta : ''), {
+    method: 'DELETE',
+    headers: cabeceras,
+  });
+  const texto = await res.text();
+  return { status: res.status, cuerpo: texto ? JSON.parse(texto) : null };
+}
+
 // Carga n personas en orden; la última queda como la más nueva.
 async function cargar(n) {
   for (let i = 1; i <= n; i++) {
@@ -339,6 +349,107 @@ describe('edición de personas', () => {
       for (let i = 0; i < 3; i++) respuestas.push(await editar(alta.persona.id, { ...ana, version: 1 + i }));
       assert.equal(respuestas.at(-1).status, 429);
       assert.deepEqual(respuestas.at(-1).cuerpo, {
+        errores: { general: 'Demasiados cambios seguidos. Esperá un minuto y probá de nuevo.' },
+      });
+    } finally {
+      process.env.LIMITE_CAMBIOS_POR_MINUTO = anterior;
+    }
+  });
+});
+
+describe('eliminación de personas', () => {
+  const NO_EXISTE = { errores: { general: 'Este contacto ya no existe. Puede que otra persona lo haya eliminado.' } };
+
+  test('borra el contacto, responde 204 sin cuerpo y la página se acomoda', async () => {
+    await cargar(9); // dos páginas: 8 + 1
+    const pagina1 = (await listar()).cuerpo;
+    assert.equal(pagina1.paginas, 2);
+    const borrado = pagina1.items[3];
+
+    const res = await fetch(entorno.url() + '/api/personas/' + borrado.id, { method: 'DELETE' });
+    assert.equal(res.status, 204);
+    assert.equal(await res.text(), '');
+
+    const despues = (await listar()).cuerpo;
+    assert.equal(despues.total, 8);
+    assert.equal(despues.paginas, 1);
+    assert.equal(despues.items.length, 8);
+    assert.ok(!despues.items.some((p) => p.id === borrado.id));
+    // El que estaba en la página 2 sube a la 1; pedir la 2 ahora devuelve la 1.
+    assert.equal(despues.items.at(-1).email, 'p1@ejemplo.com');
+    assert.equal((await listar({ page: 2 })).cuerpo.pagina, 1);
+  });
+
+  test('libera el email y el teléfono para un alta nueva', async () => {
+    const { cuerpo } = await crear(ana);
+    assert.equal((await eliminar(cuerpo.persona.id)).status, 204);
+    assert.equal((await crear(ana)).status, 201);
+  });
+
+  test('un contacto inexistente o un id inválido responden 404', async () => {
+    await crear(ana);
+    for (const id of ['999', 'abc', '0', '-1', '1.5', '99999999999']) {
+      const { status, cuerpo } = await eliminar(id);
+      assert.equal(status, 404, id);
+      assert.deepEqual(cuerpo, NO_EXISTE, id);
+    }
+    assert.equal((await listar()).cuerpo.total, 1);
+  });
+
+  test('borrar dos veces: la segunda responde 404', async () => {
+    const { cuerpo } = await crear(ana);
+    assert.equal((await eliminar(cuerpo.persona.id)).status, 204);
+    const segunda = await eliminar(cuerpo.persona.id);
+    assert.equal(segunda.status, 404);
+    assert.deepEqual(segunda.cuerpo, NO_EXISTE);
+  });
+
+  test('con la versión actual borra; con una vieja responde 409 con los datos actuales', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    const { cuerpo: editada } = await editar(alta.persona.id, { ...ana, nombre: 'Ana Editada', version: 1 });
+
+    const vieja = await eliminar(alta.persona.id, { consulta: 'version=1' });
+    assert.equal(vieja.status, 409);
+    assert.deepEqual(vieja.cuerpo, {
+      errores: { general: 'Otra persona modificó este contacto mientras lo editabas. Se cargaron los datos actuales.' },
+      persona: editada.persona,
+    });
+    assert.equal((await listar()).cuerpo.total, 1);
+
+    assert.equal((await eliminar(alta.persona.id, { consulta: 'version=2' })).status, 204);
+    assert.equal((await listar()).cuerpo.total, 0);
+  });
+
+  test('una versión mal formada responde 422 y no borra', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    for (const consulta of ['version=', 'version=abc', 'version=0', 'version=-1', 'version=1.5', 'version=1&version=1']) {
+      const { status, cuerpo } = await eliminar(alta.persona.id, { consulta });
+      assert.equal(status, 422, consulta);
+      assert.deepEqual(cuerpo, { errores: { general: 'Falta la versión del contacto. Recargá la página y probá de nuevo.' } });
+    }
+    assert.equal((await listar()).cuerpo.total, 1);
+  });
+
+  test('editar un contacto borrado por la API responde 404', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    await eliminar(alta.persona.id);
+    const { status, cuerpo } = await editar(alta.persona.id, { ...ana, version: 1 });
+    assert.equal(status, 404);
+    assert.deepEqual(cuerpo, NO_EXISTE);
+  });
+
+  test('los borrados comparten el tope de cambios con las ediciones', async () => {
+    const { cuerpo: alta } = await crear(ana);
+    await crear({ nombre: 'Bruno Silva', email: 'bruno@ejemplo.com' });
+    const anterior = process.env.LIMITE_CAMBIOS_POR_MINUTO;
+    process.env.LIMITE_CAMBIOS_POR_MINUTO = '1';
+    try {
+      // A lo sumo una de las tres pasa (aunque justo se reinicie la ventana).
+      await editar(alta.persona.id, { ...ana, version: 1 });
+      await eliminar(alta.persona.id);
+      const rechazada = await eliminar(alta.persona.id);
+      assert.equal(rechazada.status, 429);
+      assert.deepEqual(rechazada.cuerpo, {
         errores: { general: 'Demasiados cambios seguidos. Esperá un minuto y probá de nuevo.' },
       });
     } finally {

@@ -152,6 +152,20 @@ async function actualizar(idTexto, datos, { origen = null } = {}) {
   return persona;
 }
 
+// Borrado físico. La versión es opcional: si viene, se borra solo si nadie
+// editó el contacto desde que se lo vio (si no, 409 con los datos actuales,
+// para no borrar algo distinto de lo que se tenía a la vista). Si no existe, 404.
+async function eliminar(idTexto, { version: versionTexto, origen = null } = {}) {
+  const id = leerId(idTexto);
+  let version = null;
+  if (versionTexto !== undefined) {
+    version = typeof versionTexto === 'string' ? enteroPositivo(versionTexto) : null;
+    if (version === null) throw new ErrorValidacion({ general: MENSAJE_SIN_VERSION });
+  }
+  if (!(await repositorio.eliminar(id, version))) await lanzarNoExisteOConflicto(id);
+  eventos.emit('persona-eliminada', { id, origen });
+}
+
 // Cuando un UPDATE o DELETE condicionado no tocó ninguna fila: si el contacto
 // ya no está es un 404; si está, cambió de versión y es un conflicto.
 async function lanzarNoExisteOConflicto(id) {
@@ -190,4 +204,4 @@ async function registradasDespuesDe(id) {
 
 const ultimoId = () => repositorio.idMaximo();
 
-module.exports = { listar, crear, actualizar, verificarDisponibilidad, registradasDespuesDe, ultimoId, POR_PAGINA };
+module.exports = { listar, crear, actualizar, eliminar, verificarDisponibilidad, registradasDespuesDe, ultimoId, POR_PAGINA };

@@ -20,6 +20,12 @@ async function actualizar(req, res) {
   res.json({ persona });
 }
 
+// ?version= es opcional; el service valida su formato.
+async function eliminar(req, res) {
+  await servicio.eliminar(req.params.id, { version: req.query.version, origen: idCliente(req.get('X-Cliente-Id')) });
+  res.status(204).end();
+}
+
 async function disponibilidad(req, res) {
   const texto = (valor) => (typeof valor === 'string' ? valor : undefined);
   const { email, telefono, excluir } = req.query;
@@ -28,4 +34,4 @@ async function disponibilidad(req, res) {
   });
 }
 
-module.exports = { listar, crear, actualizar, disponibilidad };
+module.exports = { listar, crear, actualizar, eliminar, disponibilidad };

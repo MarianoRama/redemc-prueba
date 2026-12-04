@@ -79,6 +79,15 @@ async function actualizar(id, version, { nombre, email, telefono }) {
   return resultado.affectedRows > 0;
 }
 
+// Borrado físico. Si se pasa la versión, solo borra si sigue siendo esa (que
+// nadie lo haya editado mientras se decidía borrarlo). Devuelve true si borró.
+async function eliminar(id, version = null) {
+  const [resultado] = version === null
+    ? await pool.execute('DELETE FROM personas WHERE id = ?', [id])
+    : await pool.execute('DELETE FROM personas WHERE id = ? AND version = ?', [id, version]);
+  return resultado.affectedRows > 0;
+}
+
 async function obtenerPorId(id) {
   const [[fila]] = await pool.execute('SELECT ' + COLUMNAS + ' FROM personas WHERE id = ?', [id]);
   return fila || null;
@@ -109,6 +118,7 @@ module.exports = {
   buscarPorEmailOTelefono,
   insertar,
   actualizar,
+  eliminar,
   obtenerPorId,
   idMaximo,
   listarDespuesDe,
