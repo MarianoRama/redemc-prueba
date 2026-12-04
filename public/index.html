@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es" data-bs-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Registro de contactos | Prueba redEMC</title>
+    <meta name="description" content="Formulario con validaciones, guardado por Ajax en MySQL y listado paginado." />
+    <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="/css/styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="container app-header__inner">
+        <div>
+          <h1 class="app-title">Registro de contactos</h1>
+          <p class="app-subtitle">Cargá una persona y mirala aparecer al instante en el listado.</p>
+        </div>
+        <button type="button" id="btn-tema" class="btn btn-outline-secondary btn-sm" aria-label="Cambiar entre tema claro y oscuro">
+          <span id="btn-tema-texto">Modo oscuro</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="container app-main">
+      <div class="layout">
+        <!-- Formulario -->
+        <section class="panel" aria-labelledby="titulo-form">
+          <h2 id="titulo-form" class="panel__title">Nuevo contacto</h2>
+
+          <form id="form" novalidate autocomplete="off">
+            <div id="error-general" class="alert alert-danger" role="alert" hidden></div>
+
+            <div class="campo">
+              <label for="nombre" class="form-label">Nombre <span class="obligatorio" aria-hidden="true">*</span></label>
+              <input type="text" id="nombre" name="nombre" class="form-control campo__input" maxlength="100" required
+                     placeholder="Ej: María Núñez" aria-describedby="error-nombre" />
+              <div id="error-nombre" class="invalid-feedback" aria-live="polite"></div>
+            </div>
+
+            <div class="campo">
+              <label for="email" class="form-label">Email <span class="obligatorio" aria-hidden="true">*</span></label>
+              <input type="email" id="email" name="email" class="form-control campo__input" maxlength="254" required
+                     placeholder="nombre@dominio.com" inputmode="email" aria-describedby="error-email" />
+              <div id="error-email" class="invalid-feedback" aria-live="polite"></div>
+            </div>
+
+            <div class="campo">
+              <label for="telefono" class="form-label">Teléfono <span class="opcional">(opcional)</span></label>
+              <input type="tel" id="telefono" name="telefono" class="form-control campo__input" maxlength="9"
+                     placeholder="097680102" inputmode="numeric" aria-describedby="ayuda-telefono error-telefono" />
+              <div id="ayuda-telefono" class="form-text">Celular uruguayo: 9 dígitos, empieza con 09, sin espacios ni guiones.</div>
+              <div id="error-telefono" class="invalid-feedback" aria-live="polite"></div>
+            </div>
+
+            <button type="submit" id="btn-guardar" class="btn btn-primary w-100 boton-guardar">
+              <span class="boton-guardar__texto">Guardar contacto</span>
+              <span class="spinner-border spinner-border-sm boton-guardar__spinner" aria-hidden="true" hidden></span>
+            </button>
+          </form>
+        </section>
+
+        <!-- Listado -->
+        <section class="panel" aria-labelledby="titulo-lista">
+          <div class="lista-cabecera">
+            <h2 id="titulo-lista" class="panel__title">
+              Listado de datos <span id="total" class="badge text-bg-secondary" aria-live="polite">0</span>
+            </h2>
+            <div class="lista-busqueda">
+              <label for="buscar" class="visually-hidden">Buscar en el listado</label>
+              <input type="search" id="buscar" class="form-control form-control-sm" placeholder="Buscar por nombre, email o teléfono" maxlength="100" />
+            </div>
+          </div>
+
+          <div id="lista" class="lista" aria-live="polite" aria-busy="false"></div>
+          <p id="lista-vacia" class="lista-vacia" hidden></p>
+
+          <nav class="paginado" aria-label="Paginado del listado">
+            <button type="button" id="btn-anterior" class="btn btn-outline-secondary btn-sm">Anterior</button>
+            <span id="paginado-info" class="paginado__info">Página 1 de 1</span>
+            <button type="button" id="btn-siguiente" class="btn btn-outline-secondary btn-sm">Siguiente</button>
+          </nav>
+        </section>
+      </div>
+    </main>
+
+    <div class="toast-zona" aria-live="polite" aria-atomic="true">
+      <div id="toast" class="toast-aviso" role="status" hidden></div>
+    </div>
+
+    <script src="/js/validators.js"></script>
+    <script src="/js/app.js"></script>
+  </body>
+</html>
