@@ -46,9 +46,10 @@ Las reglas viven en un solo archivo, `public/js/validators.js`, que usan el nave
 
 ## Lo que se agregó
 
+- **Editar y eliminar contactos:** cada registro tiene un lápiz, que carga el contacto en el mismo formulario, y una papelera, que pide confirmación con el nombre antes de borrar. Si otra persona lo modificó o lo eliminó mientras tanto, se avisa en vez de pisar sus cambios.
 - **Duplicados mientras se escribe:** el aviso de email o teléfono repetido aparece sin apretar *Guardar*.
 - **Sugerencia de email:** si el dominio parece un error de tipeo (`gmial.com`), propone el correcto con *Usar* e *Ignorar*.
-- **Tiempo real:** lo que registra otra persona aparece en el listado de los demás sin recargar, y si alguien pierde la conexión, al volver recupera lo que se registró mientras tanto.
+- **Tiempo real:** las altas, ediciones y borrados de otra persona aparecen en el listado de los demás sin recargar, y si alguien pierde la conexión, al volver recupera lo que pasó mientras tanto.
 - **Buscador** por nombre, email o teléfono, y **filtro por fecha** de registro (*Desde* y *Hasta*).
 - **Tema claro y oscuro.**
 - **Backend en capas, pruebas de integración y de punta a punta, y GitHub Actions.**
@@ -66,8 +67,8 @@ Las reglas viven en un solo archivo, `public/js/validators.js`, que usan el nave
 │   ├── services/        Reglas: validación, duplicados, paginado y filtros
 │   ├── repositories/    Todo el SQL, siempre con parámetros
 │   ├── middlewares/     Seguridad y manejo de errores
-│   ├── errores.js       Error de validación, que se responde como 422
-│   ├── eventos.js       Canal interno que avisa cada alta al tiempo real
+│   ├── errores.js       Errores de validación (422), no encontrado (404) y conflicto (409)
+│   ├── eventos.js       Canal interno que numera cada alta, edición y borrado para el tiempo real
 │   └── cliente.js       Valida el identificador de cada pestaña
 ├── public/
 │   ├── index.html       Formulario y listado
@@ -86,8 +87,10 @@ El service no sabe de HTTP y el controller no escribe SQL. Las reglas de validac
 |---|---|---|
 | `GET` | `/api/personas` | 8 registros por página, del más nuevo al más viejo. Opcionales: `page`, `q`, `desde` y `hasta` (ISO 8601 en UTC). |
 | `POST` | `/api/personas` | Crea una persona: `{ "nombre", "email", "telefono" }`. Devuelve `201`, o `422` con los errores por campo. |
-| `GET` | `/api/personas/disponibilidad` | `?email=...&telefono=...`: qué datos ya están registrados. |
-| `GET` | `/api/personas/eventos` | Server-Sent Events: avisa de cada alta. Al reconectar con `Last-Event-ID` reenvía lo que se perdió. |
+| `PUT` | `/api/personas/:id` | Edita una persona: `{ "nombre", "email", "telefono", "version" }`. Devuelve `200`, `422`, `404` si ya no existe o `409` si otra persona la modificó antes (con los datos actuales). |
+| `DELETE` | `/api/personas/:id` | Elimina una persona. Opcional `?version=`. Devuelve `204`, `404` si ya no existe o `409` si cambió. |
+| `GET` | `/api/personas/disponibilidad` | `?email=...&telefono=...`: qué datos ya están registrados. Con `excluir=<id>` no cuenta al contacto que se está editando. |
+| `GET` | `/api/personas/eventos` | Server-Sent Events: avisa de cada alta, edición y borrado. Al reconectar con `Last-Event-ID` reenvía lo que se perdió. |
 | `GET` | `/health` | Verifica que la app y la base respondan. |
 
 ## Correrlo en local y probarlo
@@ -100,9 +103,9 @@ docker compose up -d                       # MySQL en el puerto 3306
 node --env-file=.env.example server.js     # http://localhost:3000
 
 npm test                     # unitarias (31), sin base
-npm run test:integracion     # API contra MySQL (57), en la base aparte redemc_test
+npm run test:integracion     # API contra MySQL (85), en la base aparte redemc_test
 npx playwright install       # una sola vez
-npm run test:e2e             # 22 flujos en Chromium, Firefox y WebKit, escritorio y celular (132 corridas)
+npm run test:e2e             # 38 flujos en Chromium, Firefox y WebKit, escritorio y celular (228 corridas)
 ```
 
 Las pruebas de integración cubren, entre otras cosas, **10 altas simultáneas con el mismo dato** (se guarda una sola). GitHub Actions corre todas en cada push.
@@ -112,7 +115,7 @@ Las pruebas de integración cubren, entre otras cosas, **10 altas simultáneas c
 - **Inyección SQL:** consultas con parámetros (`?`); en el buscador se escapan los comodines `%` y `_`.
 - **XSS:** el listado se arma con `textContent`, nunca con `innerHTML`, y `helmet` agrega una política de contenido (CSP) que solo permite scripts y estilos propios.
 - **Duplicados simultáneos:** los frenan los índices `UNIQUE` de la base, además del control en el código.
-- **Abuso:** por IP, 30 altas, 120 consultas de disponibilidad y 300 listados por minuto, y hasta 20 conexiones de tiempo real; cuerpos de hasta 10 KB.
+- **Abuso:** por IP, 30 altas, 30 ediciones o borrados, 120 consultas de disponibilidad y 300 listados por minuto, y hasta 20 conexiones de tiempo real; cuerpos de hasta 10 KB.
 - **Errores y credenciales:** el usuario ve un mensaje genérico y el detalle queda en los logs; las credenciales van por variables de entorno.
 
 ## Decisiones técnicas
@@ -122,5 +125,6 @@ Las pruebas de integración cubren, entre otras cosas, **10 altas simultáneas c
 - **SSE y no WebSocket:** la comunicación es de un solo sentido y el navegador reconecta solo. Si el registro nuevo no entra en la página o los filtros que estás mirando, la lista no se mueve: aparece "Hay N contactos nuevos · Ver".
 - **Fechas en UTC y filtro en hora local:** el navegador convierte el inicio del día elegido a UTC, así un contacto cargado a las 23:30 en Uruguay no cae en el día siguiente.
 - **Check verde solo con confirmación del servidor:** en el email y el teléfono, que el formato sea correcto no alcanza; el check aparece cuando el servidor confirma que el dato está libre, y se quita apenas el valor cambia.
-- **Reconexión del tiempo real:** cada aviso lleva el id de la persona. Si se corta la conexión, el navegador reconecta solo, manda el último id que recibió y el servidor le reenvía lo que se perdió (si son más de 100, le pide que vuelva a cargar el listado).
-- **Sin edición de contactos:** la aplicación es pública y no tiene usuarios, así que cualquiera podría modificar los datos de otros. Se prefirió no agregarla antes que sumar un riesgo; con autenticación sería el siguiente paso natural.
+- **Ediciones simultáneas con número de versión:** cada contacto tiene una columna `version` que sube con cada cambio. Al guardar se manda la versión que se cargó, y el servidor actualiza solo si sigue siendo la misma; si no, responde `409` con los datos actuales y el formulario los muestra. La fecha de creación y el id no cambian, así que el contacto conserva su lugar en el listado.
+- **Reconexión del tiempo real:** cada aviso lleva un número de orden y el servidor guarda los últimos 200 en memoria. Si se corta la conexión, el navegador reconecta solo, manda el último número que recibió y el servidor le reenvía lo que se perdió. Si se perdió más que eso, o el servidor se reinició, le pide que vuelva a cargar la página que estaba mirando.
+- **Borrado físico:** el registro se elimina de la base, así que su email y su teléfono quedan libres para un alta nueva. Si se borra el último contacto de una página, el listado pasa a la anterior.
