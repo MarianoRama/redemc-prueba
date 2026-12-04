@@ -45,9 +45,15 @@ const pool = mysql.createPool({
 });
 
 // Crea la tabla si no existe (CREATE TABLE IF NOT EXISTS de db/schema.sql).
+// Si la tabla ya existía de una versión anterior, le agrega el índice de la
+// fecha: MySQL no tiene "ADD INDEX IF NOT EXISTS", así que se consulta antes.
 async function prepararTabla() {
   const sql = fs.readFileSync(path.join(__dirname, '..', '..', 'db', 'schema.sql'), 'utf8');
   await pool.query(sql);
+  const [[{ existe }]] = await pool.query(
+    "SELECT COUNT(*) AS existe FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'personas' AND index_name = 'idx_personas_creado_en'"
+  );
+  if (!existe) await pool.query('ALTER TABLE personas ADD INDEX idx_personas_creado_en (creado_en)');
 }
 
 module.exports = { pool, prepararTabla };

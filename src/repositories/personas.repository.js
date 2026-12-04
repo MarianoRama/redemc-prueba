@@ -6,26 +6,40 @@ const { pool } = require('../config/db');
 
 const COLUMNAS = 'id, nombre, email, telefono, creado_en';
 
-// Arma el WHERE de la búsqueda. Se escapan los comodines de LIKE (% y _)
-// para que el texto buscado se tome literal.
-function filtroBusqueda(texto) {
-  if (!texto) return { sql: '', parametros: [] };
-  const patron = '%' + texto.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
-  return {
-    sql: 'WHERE nombre LIKE ? OR email LIKE ? OR telefono LIKE ?',
-    parametros: [patron, patron, patron],
-  };
+// Fecha de JavaScript al formato de DATETIME de MySQL, en UTC.
+const aDatetime = (fecha) => fecha.toISOString().slice(0, 19).replace('T', ' ');
+
+// Arma el WHERE del listado a partir del filtro { texto, desde, hasta }.
+// En el texto se escapan los comodines de LIKE (% y _) para que se busque
+// literal. Las fechas forman un rango [desde, hasta): desde incluido, hasta no.
+function armarFiltro({ texto, desde, hasta } = {}) {
+  const condiciones = [];
+  const parametros = [];
+  if (texto) {
+    const patron = '%' + texto.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+    condiciones.push('(nombre LIKE ? OR email LIKE ? OR telefono LIKE ?)');
+    parametros.push(patron, patron, patron);
+  }
+  if (desde) {
+    condiciones.push('creado_en >= ?');
+    parametros.push(aDatetime(desde));
+  }
+  if (hasta) {
+    condiciones.push('creado_en < ?');
+    parametros.push(aDatetime(hasta));
+  }
+  return { sql: condiciones.length ? 'WHERE ' + condiciones.join(' AND ') : '', parametros };
 }
 
-async function contar(texto) {
-  const filtro = filtroBusqueda(texto);
+async function contar(criterios) {
+  const filtro = armarFiltro(criterios);
   const [[{ total }]] = await pool.execute('SELECT COUNT(*) AS total FROM personas ' + filtro.sql, filtro.parametros);
   return total;
 }
 
 // limite y desplazamiento son enteros calculados en el servidor, nunca vienen del cliente.
-async function listar(texto, limite, desplazamiento) {
-  const filtro = filtroBusqueda(texto);
+async function listar(criterios, limite, desplazamiento) {
+  const filtro = armarFiltro(criterios);
   const [filas] = await pool.execute(
     'SELECT ' + COLUMNAS + ' FROM personas ' + filtro.sql +
       ' ORDER BY id DESC LIMIT ' + Number(limite) + ' OFFSET ' + Number(desplazamiento),

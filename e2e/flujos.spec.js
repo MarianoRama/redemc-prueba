@@ -136,6 +136,74 @@ test.describe('listado', () => {
   });
 });
 
+// Fecha local del navegador en formato de <input type="date">, corrida n días.
+async function diaLocal(page, n = 0) {
+  return page.evaluate((dias) => {
+    const f = new Date();
+    f.setDate(f.getDate() + dias);
+    const dos = (x) => String(x).padStart(2, '0');
+    return f.getFullYear() + '-' + dos(f.getMonth() + 1) + '-' + dos(f.getDate());
+  }, n);
+}
+
+test.describe('filtro por fecha', () => {
+  test('filtra por fecha de registro sin recargar y se combina con la búsqueda', async ({ page, request }) => {
+    const grupo = marca();
+    for (let i = 0; i < 2; i++) await crearPorApi(request, { nombre: 'Fecha ' + grupo, email: grupo + i + '@ejemplo.com' });
+
+    await page.goto('/');
+    await page.evaluate(() => (window.sinRecargar = true));
+    await page.getByLabel('Buscar en el listado').fill(grupo);
+    await expect(page.locator('.item')).toHaveCount(2);
+
+    const hoy = await diaLocal(page);
+    await page.getByLabel('Desde').fill(hoy);
+    await page.getByLabel('Hasta').fill(hoy);
+    await expect(page.locator('.item')).toHaveCount(2);
+
+    // Hasta ayer: lo registrado hoy queda afuera.
+    await page.getByLabel('Desde').fill('');
+    await page.getByLabel('Hasta').fill(await diaLocal(page, -1));
+    await expect(page.locator('.item')).toHaveCount(0);
+    await expect(page.locator('#lista-vacia')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Quitar fechas' }).click();
+    await expect(page.locator('.item')).toHaveCount(2);
+    await expect(page.getByLabel('Hasta')).toHaveValue('');
+    expect(await page.evaluate(() => window.sinRecargar)).toBe(true);
+  });
+
+  test('"Desde" posterior a "Hasta" muestra el error y no toca la lista', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('.item').first()).toBeVisible();
+    // "Desde ayer" solo ya es un filtro válido y se aplica.
+    await page.getByLabel('Desde').fill(await diaLocal(page, -1));
+    await expect(page.locator('#btn-limpiar-fechas')).toBeVisible();
+    const antes = await page.locator('#paginado-info').textContent();
+
+    // "Hasta anteayer" lo deja al revés: error, y la lista queda como estaba.
+    await page.getByLabel('Hasta').fill(await diaLocal(page, -2));
+    await expect(page.locator('#error-fechas')).toHaveText('La fecha "Desde" no puede ser posterior a "Hasta".');
+    await expect(page.getByLabel('Hasta')).toHaveClass(/is-invalid/);
+    await expect(page.locator('#paginado-info')).toHaveText(antes);
+  });
+
+  test('en tiempo real, un contacto fuera del rango elegido no entra en la lista', async ({ page, request }) => {
+    await crearPorApi(request, { nombre: 'Base ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await page.getByLabel('Hasta').fill(await diaLocal(page, -1));
+    await expect(page.locator('.item')).toHaveCount(0);
+
+    await crearPorApi(request, { nombre: 'Fuera ' + marca(), email: marca() + '@ejemplo.com' });
+    await expect(page.locator('#aviso-nuevos')).toContainText('Hay 1 contacto nuevo');
+    await expect(page.locator('.item')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Ver' }).click();
+    await expect(page.getByLabel('Hasta')).toHaveValue('');
+    await expect(page.locator('.item').first()).toBeVisible();
+  });
+});
+
 test.describe('tiempo real (SSE)', () => {
   test('lo que registra otro usuario aparece en la página 1 sin recargar', async ({ browser }) => {
     const otro = await browser.newContext();

@@ -7,8 +7,6 @@
  * Variables: las mismas DB_* del servidor. DB_NAME se fuerza a la base de
  * pruebas (DB_NAME_TEST, por defecto "redemc_test").
  */
-const fs = require('fs');
-const path = require('path');
 const mysql = require('mysql2/promise');
 
 const BASE_PRUEBAS = process.env.DB_NAME_TEST || 'redemc_test';
@@ -41,13 +39,13 @@ let url;
 
 // Crea la base de pruebas y la tabla, y levanta la app en un puerto libre.
 async function iniciar() {
-  const admin = await mysql.createConnection({ ...conexion, multipleStatements: true });
+  const admin = await mysql.createConnection(conexion);
   await admin.query('CREATE DATABASE IF NOT EXISTS `' + BASE_PRUEBAS + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
-  await admin.query('USE `' + BASE_PRUEBAS + '`');
-  await admin.query(fs.readFileSync(path.join(__dirname, '..', '..', 'db', 'schema.sql'), 'utf8'));
   await admin.end();
 
+  // La tabla se prepara igual que al arrancar el servidor de verdad.
   ({ app, pool } = require('../../server'));
+  await require('../../src/config/db').prepararTabla();
   await new Promise((resolve) => {
     servidor = app.listen(0, '127.0.0.1', resolve);
   });

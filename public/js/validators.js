@@ -68,6 +68,39 @@
     return { valor, error: null };
   }
 
+  // Instante en UTC con formato ISO 8601 estricto, como lo arma el navegador
+  // con toISOString(): 2026-12-04T03:00:00.000Z.
+  const RE_INSTANTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
+
+  function leerInstante(entrada) {
+    if (entrada === undefined || entrada === null || entrada === '') return { fecha: null, error: false };
+    if (typeof entrada !== 'string' || !RE_INSTANTE.test(entrada)) return { fecha: null, error: true };
+    const fecha = new Date(entrada);
+    // La vuelta tiene que dar lo mismo: así se descartan días que no existen
+    // (2026-02-30) y años fuera del rango de MySQL.
+    const normalizado = entrada.length === 20 ? entrada.slice(0, 19) + '.000Z' : entrada;
+    if (isNaN(fecha.getTime()) || fecha.toISOString() !== normalizado || fecha.getUTCFullYear() < 1000) {
+      return { fecha: null, error: true };
+    }
+    return { fecha, error: false };
+  }
+
+  // Rango para filtrar el listado por fecha de registro. "desde" se incluye y
+  // "hasta" no: el navegador manda el inicio del día siguiente al elegido, así
+  // el último día entra completo. Los dos son opcionales.
+  function validarRangoFechas(entrada) {
+    const origen = entrada && typeof entrada === 'object' ? entrada : {};
+    const desde = leerInstante(origen.desde);
+    const hasta = leerInstante(origen.hasta);
+    if (desde.error || hasta.error) {
+      return { desde: null, hasta: null, error: 'Alguna de las fechas no es válida.' };
+    }
+    if (desde.fecha && hasta.fecha && desde.fecha >= hasta.fecha) {
+      return { desde: null, hasta: null, error: 'La fecha "Desde" no puede ser posterior a "Hasta".' };
+    }
+    return { desde: desde.fecha, hasta: hasta.fecha, error: null };
+  }
+
   function validarPersona(datos) {
     const origen = datos && typeof datos === 'object' ? datos : {};
     const nombre = validarNombre(origen.nombre);
@@ -85,5 +118,14 @@
     };
   }
 
-  return { validarNombre, validarEmail, validarTelefono, validarPersona, RE_NOMBRE, RE_EMAIL, RE_TELEFONO };
+  return {
+    validarNombre,
+    validarEmail,
+    validarTelefono,
+    validarPersona,
+    validarRangoFechas,
+    RE_NOMBRE,
+    RE_EMAIL,
+    RE_TELEFONO,
+  };
 });

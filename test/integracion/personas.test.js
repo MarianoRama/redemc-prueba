@@ -301,6 +301,79 @@ describe('búsqueda', () => {
   });
 });
 
+describe('filtro por fecha de registro', () => {
+  // Inserta directo en la base con una fecha fija (en UTC), para no depender
+  // de la hora en que se corre la prueba.
+  async function insertarEn(nombre, email, creadoEnUtc) {
+    await entorno.pool().execute('INSERT INTO personas (nombre, email, creado_en) VALUES (?, ?, ?)', [nombre, email, creadoEnUtc]);
+  }
+
+  beforeEach(async () => {
+    await insertarEn('Primero Noviembre', 'nov@ejemplo.com', '2026-11-30 12:00:00');
+    // 3 de diciembre a las 23:30 en Uruguay = 4 de diciembre 02:30 UTC.
+    await insertarEn('Noche Uruguaya', 'noche@ejemplo.com', '2026-12-04 02:30:00');
+    await insertarEn('Mediodia Cuatro', 'cuatro@ejemplo.com', '2026-12-04 15:00:00');
+    await insertarEn('Diciembre Cinco', 'cinco@ejemplo.com', '2026-12-05 10:00:00');
+  });
+
+  // Días de Uruguay (UTC-3) como los arma el navegador: inicio del día en UTC.
+  const dia = (d) => '2026-12-' + String(d).padStart(2, '0') + 'T03:00:00.000Z';
+
+  test('filtra un día completo en hora de Uruguay, no en UTC', async () => {
+    // El 3 de diciembre uruguayo va de 3/12 03:00 UTC a 4/12 03:00 UTC.
+    const { status, cuerpo } = await listar({ desde: dia(3), hasta: dia(4) });
+    assert.equal(status, 200);
+    assert.deepEqual(cuerpo.items.map((p) => p.nombre), ['Noche Uruguaya']);
+  });
+
+  test('"desde" se incluye y "hasta" no', async () => {
+    const { cuerpo } = await listar({ desde: '2026-12-04T15:00:00.000Z', hasta: '2026-12-05T10:00:00.000Z' });
+    assert.deepEqual(cuerpo.items.map((p) => p.nombre), ['Mediodia Cuatro']);
+  });
+
+  test('cada extremo funciona solo', async () => {
+    assert.equal((await listar({ desde: dia(4) })).cuerpo.total, 2);
+    assert.equal((await listar({ hasta: dia(1) })).cuerpo.total, 1);
+  });
+
+  test('se combina con la búsqueda por texto y con el paginado', async () => {
+    assert.equal((await listar({ q: 'diciembre', desde: dia(1) })).cuerpo.total, 1);
+    assert.equal((await listar({ q: 'noviembre', desde: dia(1) })).cuerpo.total, 0);
+
+    for (let i = 0; i < 9; i++) await insertarEn('Lote', 'lote' + i + '@ejemplo.com', '2026-12-10 12:00:00');
+    const segunda = await listar({ desde: dia(10), page: 2 });
+    assert.equal(segunda.cuerpo.total, 9);
+    assert.equal(segunda.cuerpo.paginas, 2);
+    assert.equal(segunda.cuerpo.items.length, 1);
+  });
+
+  test('rechaza fechas inválidas o al revés con 422, sin consultar la base', async () => {
+    for (const parametros of [
+      { desde: '2026-12-04' },
+      { hasta: '2026-02-30T03:00:00.000Z' },
+      { desde: "2026-12-04T03:00:00Z' OR 1=1 --" },
+      { desde: dia(5), hasta: dia(4) },
+    ]) {
+      const { status, cuerpo } = await listar(parametros);
+      assert.equal(status, 422, JSON.stringify(parametros));
+      assert.ok(cuerpo.errores.fechas);
+    }
+  });
+
+  test('una tabla de la versión anterior recibe el índice de la fecha al arrancar', async () => {
+    const { prepararTabla } = require('../../src/config/db');
+    const indices = async () =>
+      (await entorno.pool().query("SHOW INDEX FROM personas WHERE Key_name = 'idx_personas_creado_en'"))[0].length;
+
+    await entorno.pool().query('ALTER TABLE personas DROP INDEX idx_personas_creado_en'); // como estaba en v1
+    assert.equal(await indices(), 0);
+    await prepararTabla();
+    assert.equal(await indices(), 1);
+    await prepararTabla(); // correrlo de nuevo no rompe nada
+    assert.equal(await indices(), 1);
+  });
+});
+
 describe('errores y salud', () => {
   test('JSON mal formado devuelve 400 sin detalles internos', async () => {
     const res = await fetch(entorno.url() + '/api/personas', {

@@ -3,7 +3,7 @@
 // Reglas de negocio de personas: validación, duplicados, paginado y el formato
 // de salida. No sabe nada de HTTP (eso es del controller) ni de SQL (repository).
 const repositorio = require('../repositories/personas.repository');
-const { validarPersona, validarEmail, validarTelefono } = require('../../public/js/validators');
+const { validarPersona, validarEmail, validarTelefono, validarRangoFechas } = require('../../public/js/validators');
 const { ErrorValidacion } = require('../errores');
 const eventos = require('../eventos');
 
@@ -25,16 +25,20 @@ function serializar(fila) {
   };
 }
 
-// Listado paginado, del más nuevo al más viejo, con búsqueda opcional.
-// Una página fuera de rango se ajusta a la última (o a la primera).
-async function listar({ busqueda, pagina }) {
+// Listado paginado, del más nuevo al más viejo, con búsqueda por texto y rango
+// de fechas opcionales. Una página fuera de rango se ajusta a la última (o a la
+// primera). Fechas inválidas o al revés: ErrorValidacion.
+async function listar({ busqueda, pagina, desde, hasta }) {
   const texto = String(busqueda || '').trim().slice(0, 100);
   const paginaPedida = Math.max(1, parseInt(pagina, 10) || 1);
+  const rango = validarRangoFechas({ desde, hasta });
+  if (rango.error) throw new ErrorValidacion({ fechas: rango.error });
+  const criterios = { texto, desde: rango.desde, hasta: rango.hasta };
 
-  const total = await repositorio.contar(texto);
+  const total = await repositorio.contar(criterios);
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
   const paginaFinal = Math.min(paginaPedida, paginas);
-  const filas = await repositorio.listar(texto, POR_PAGINA, (paginaFinal - 1) * POR_PAGINA);
+  const filas = await repositorio.listar(criterios, POR_PAGINA, (paginaFinal - 1) * POR_PAGINA);
 
   return { items: filas.map(serializar), total, pagina: paginaFinal, paginas, porPagina: POR_PAGINA };
 }

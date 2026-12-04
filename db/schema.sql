@@ -13,5 +13,7 @@ CREATE TABLE IF NOT EXISTS personas (
   creado_en  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_personas_email (email),
-  UNIQUE KEY uq_personas_telefono (telefono)
+  UNIQUE KEY uq_personas_telefono (telefono),
+  -- Para el filtro por fecha de registro.
+  KEY idx_personas_creado_en (creado_en)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;

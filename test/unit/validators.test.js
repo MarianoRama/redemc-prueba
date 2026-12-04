@@ -115,3 +115,35 @@ test('persona: tolera cuerpos raros sin romperse', () => {
     assert.ok(errores.nombre && errores.email);
   }
 });
+
+// --- Rango de fechas del filtro del listado ---------------------------------
+const { validarRangoFechas } = require('../../public/js/validators');
+
+test('fechas: los dos extremos son opcionales', () => {
+  assert.deepEqual(validarRangoFechas({}), { desde: null, hasta: null, error: null });
+  assert.equal(validarRangoFechas({ desde: '', hasta: '' }).error, null);
+  assert.equal(validarRangoFechas(undefined).error, null);
+  const soloDesde = validarRangoFechas({ desde: '2026-12-04T03:00:00.000Z' });
+  assert.equal(soloDesde.error, null);
+  assert.equal(soloDesde.desde.toISOString(), '2026-12-04T03:00:00.000Z');
+  assert.equal(soloDesde.hasta, null);
+});
+
+test('fechas: acepta instantes ISO en UTC, con o sin milisegundos', () => {
+  const r = validarRangoFechas({ desde: '2026-12-01T03:00:00Z', hasta: '2026-12-05T03:00:00.000Z' });
+  assert.equal(r.error, null);
+  assert.ok(r.desde < r.hasta);
+});
+
+test('fechas: rechaza formatos y días que no existen', () => {
+  for (const malo of ['2026-12-04', '04/12/2026', '2026-02-30T00:00:00.000Z', '2026-13-01T00:00:00Z',
+    '2026-12-04T03:00:00', '0999-01-01T00:00:00Z', '+275760-01-01T00:00:00.000Z', 'hoy', 42, ['x']]) {
+    assert.equal(validarRangoFechas({ desde: malo }).error, 'Alguna de las fechas no es válida.', String(malo));
+  }
+});
+
+test('fechas: "desde" tiene que ser anterior a "hasta"', () => {
+  const error = 'La fecha "Desde" no puede ser posterior a "Hasta".';
+  assert.equal(validarRangoFechas({ desde: '2026-12-05T03:00:00Z', hasta: '2026-12-04T03:00:00Z' }).error, error);
+  assert.equal(validarRangoFechas({ desde: '2026-12-04T03:00:00Z', hasta: '2026-12-04T03:00:00Z' }).error, error);
+});

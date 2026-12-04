@@ -4,7 +4,8 @@
 const servicio = require('../services/personas.service');
 
 async function listar(req, res) {
-  res.json(await servicio.listar({ busqueda: req.query.q, pagina: req.query.page }));
+  const { q, page, desde, hasta } = req.query;
+  res.json(await servicio.listar({ busqueda: q, pagina: page, desde, hasta }));
 }
 
 async function crear(req, res) {

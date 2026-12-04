@@ -76,6 +76,19 @@
             </div>
           </div>
 
+          <div class="lista-fechas" role="group" aria-label="Filtrar por fecha de registro">
+            <div class="lista-fechas__campo">
+              <label for="desde" class="lista-fechas__etiqueta">Desde</label>
+              <input type="date" id="desde" class="form-control form-control-sm" aria-describedby="error-fechas" />
+            </div>
+            <div class="lista-fechas__campo">
+              <label for="hasta" class="lista-fechas__etiqueta">Hasta</label>
+              <input type="date" id="hasta" class="form-control form-control-sm" aria-describedby="error-fechas" />
+            </div>
+            <button type="button" id="btn-limpiar-fechas" class="btn btn-link btn-sm lista-fechas__limpiar" hidden>Quitar fechas</button>
+            <div id="error-fechas" class="lista-fechas__error" aria-live="polite"></div>
+          </div>
+
           <div id="aviso-nuevos" class="aviso-nuevos" role="status" hidden>
             <span id="aviso-nuevos-texto"></span>
             <button type="button" id="aviso-nuevos-ver" class="btn btn-link btn-sm aviso-nuevos__boton">Ver</button>
