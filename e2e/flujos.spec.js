@@ -73,6 +73,41 @@ test.describe('duplicados y sugerencias', () => {
     await expect(page.locator('#error-telefono')).toHaveText('Ese teléfono ya está registrado.');
   });
 
+  test('el check verde del email aparece solo cuando el servidor confirma que está libre', async ({ page }) => {
+    // Se retiene la respuesta del servidor para ver qué muestra mientras tanto.
+    let liberar;
+    const retenida = new Promise((resolve) => (liberar = resolve));
+    await page.route('**/api/personas/disponibilidad*', async (ruta) => {
+      await retenida;
+      await ruta.continue();
+    });
+
+    await page.goto('/');
+    const email = page.getByLabel('Email');
+    await email.fill(marca() + '@ejemplo.com');
+    await email.blur();
+    await page.waitForTimeout(700); // pasó la espera de 500 ms y la consulta está en curso
+    await expect(email).not.toHaveClass(/is-valid/);
+
+    liberar();
+    await expect(email).toHaveClass(/is-valid/);
+
+    // Al cambiar el valor, la confirmación anterior se quita al instante.
+    await email.press('End');
+    await email.pressSequentially('x');
+    await expect(email).not.toHaveClass(/is-valid/);
+    await page.unroute('**/api/personas/disponibilidad*');
+  });
+
+  test('un email repetido nunca muestra el check verde', async ({ page, request }) => {
+    const existente = await crearPorApi(request, { nombre: 'Existente ' + marca(), email: marca() + '@ejemplo.com' });
+    await page.goto('/');
+    await page.getByLabel('Email').fill(existente.email);
+    await page.getByLabel('Email').blur();
+    await expect(page.locator('#error-email')).toHaveText('Ese email ya está registrado.');
+    await expect(page.getByLabel('Email')).not.toHaveClass(/is-valid/);
+  });
+
   test('el servidor también frena el duplicado al guardar', async ({ page, request }) => {
     const existente = await crearPorApi(request, { nombre: 'Existente ' + marca(), email: marca() + '@ejemplo.com' });
     await page.goto('/');

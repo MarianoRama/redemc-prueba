@@ -107,14 +107,22 @@
   // Mientras el campo tenga ese mismo valor, se sigue mostrando el error.
   const duplicados = { email: null, telefono: null };
 
+  // Último valor que el servidor confirmó como libre para cada campo. El email
+  // y el teléfono solo muestran el check verde si el valor actual es ese: que el
+  // formato sea correcto no alcanza, también tiene que no estar registrado.
+  const disponibles = { email: null, telefono: null };
+
   // Valida un campo y marca el resultado. Devuelve true si está bien.
   function validarCampo(campo) {
-    let { error } = validadores[campo](campos[campo].value);
+    const valor = campos[campo].value;
+    let { error } = validadores[campo](valor);
     const duplicado = duplicados[campo];
-    if (!error && duplicado && duplicado.valor === campos[campo].value) error = duplicado.mensaje;
+    if (!error && duplicado && duplicado.valor === valor) error = duplicado.mensaje;
     mostrarError(campo, error);
-    // El check verde solo si el campo tiene algo escrito y es válido.
-    campos[campo].classList.toggle('is-valid', !error && campos[campo].value.trim() !== '');
+    // El check verde solo si el campo tiene algo escrito, es válido y, para el
+    // email y el teléfono, el servidor ya confirmó que ese valor está libre.
+    const confirmado = !(campo in disponibles) || disponibles[campo] === valor;
+    campos[campo].classList.toggle('is-valid', !error && valor.trim() !== '' && confirmado);
     return !error;
   }
 
@@ -146,11 +154,14 @@
 
     const mensaje = datos.duplicados && datos.duplicados[campo];
     duplicados[campo] = mensaje ? { valor, mensaje } : null;
+    disponibles[campo] = mensaje ? null : valor;
     validarCampo(campo);
   }
 
   ['email', 'telefono'].forEach((campo) => {
     campos[campo].addEventListener('input', () => {
+      // El valor cambió: la confirmación anterior ya no vale hasta volver a consultar.
+      if (disponibles[campo] !== campos[campo].value) campos[campo].classList.remove('is-valid');
       clearTimeout(esperasDisponibilidad[campo]);
       esperasDisponibilidad[campo] = setTimeout(() => {
         comprobarDisponibilidad(campo);
@@ -225,7 +236,10 @@
       // formulario no se tocan, así el usuario solo corrige lo que falló.
       const errores = (datos && datos.errores) || { general: 'Ocurrió un error inesperado.' };
       ['email', 'telefono'].forEach((c) => {
-        if (errores[c]) duplicados[c] = { valor: campos[c].value, mensaje: errores[c] };
+        if (errores[c]) {
+          duplicados[c] = { valor: campos[c].value, mensaje: errores[c] };
+          disponibles[c] = null;
+        }
       });
       Object.keys(campos).forEach((c) => mostrarError(c, errores[c]));
       mostrarErrorGeneral(errores.general);
@@ -238,6 +252,7 @@
     // filtro, para que el registro nuevo aparezca primero en la lista.
     form.reset();
     duplicados.email = duplicados.telefono = null;
+    disponibles.email = disponibles.telefono = null;
     actualizarSugerencia();
     Object.keys(campos).forEach((c) => {
       mostrarError(c, null);
