@@ -9,6 +9,11 @@ const cabeceras = helmet({
   contentSecurityPolicy: {
     useDefaults: true,
     directives: {
+      // Helmet por defecto permite estilos de cualquier https y estilos inline;
+      // acá no hacen falta (Bootstrap se sirve desde el propio proyecto y el HTML
+      // no tiene estilos inline; elemento.style desde JS no lo bloquea la CSP).
+      'style-src': ["'self'"],
+      'font-src': ["'self'", 'data:'],
       // Se desactiva porque rompe los recursos al probar en http://localhost.
       'upgrade-insecure-requests': null,
     },
@@ -34,4 +39,15 @@ const limitarConsultas = rateLimit({
   message: { errores: { general: 'Demasiadas consultas seguidas. Esperá un minuto.' } },
 });
 
-module.exports = { cabeceras, limitarAltas, limitarConsultas };
+// Listado: bastante permisivo (paginar y buscar genera muchas consultas), pero
+// con tope para que nadie pueda saturar la base. El límite se lee en cada pedido
+// para que las pruebas puedan bajarlo.
+const limitarListado = rateLimit({
+  windowMs: 60 * 1000,
+  limit: () => Number(process.env.LIMITE_LISTADO_POR_MINUTO) || 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { errores: { general: 'Demasiadas consultas seguidas. Esperá un minuto.' } },
+});
+
+module.exports = { cabeceras, limitarAltas, limitarConsultas, limitarListado };

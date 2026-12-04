@@ -143,6 +143,42 @@ describe('duplicados', () => {
   });
 });
 
+describe('duplicados frenados por el índice UNIQUE', () => {
+  // El valor repetido aparece en el mensaje de MySQL: el campo se tiene que
+  // sacar del nombre del índice, no de buscar "telefono" en el mensaje.
+  const telefonoEnEmail = { nombre: 'Ana Pérez', email: 'telefono@ejemplo.com', telefono: '097680102' };
+
+  test('concurrencia: 10 altas simultáneas con el email "telefono@ejemplo.com" informan el error en email', async () => {
+    const respuestas = await Promise.all(
+      Array.from({ length: 10 }, (_, i) => crear({ nombre: 'Intento', email: 'telefono@ejemplo.com', telefono: '09900000' + i }))
+    );
+    assert.equal(respuestas.filter((r) => r.status === 201).length, 1);
+    for (const r of respuestas.filter((r) => r.status === 422)) {
+      assert.deepEqual(r.cuerpo.errores, { email: 'Ese email ya está registrado.' });
+    }
+  });
+
+  test('si el control previo no lo ve, el índice informa el campo correcto', async () => {
+    // Se saltea la consulta previa para forzar que el choque lo detecte la base,
+    // como pasa cuando dos altas llegan a la vez.
+    const repositorio = require('../../src/repositories/personas.repository');
+    const original = repositorio.buscarPorEmailOTelefono;
+    await crear(telefonoEnEmail);
+    repositorio.buscarPorEmailOTelefono = async () => [];
+    try {
+      const porEmail = await crear({ nombre: 'Otra', email: 'telefono@ejemplo.com', telefono: '099111222' });
+      assert.equal(porEmail.status, 422);
+      assert.deepEqual(porEmail.cuerpo.errores, { email: 'Ese email ya está registrado.' });
+
+      const porTelefono = await crear({ nombre: 'Otra', email: 'email@ejemplo.com', telefono: '097680102' });
+      assert.equal(porTelefono.status, 422);
+      assert.deepEqual(porTelefono.cuerpo.errores, { telefono: 'Ese teléfono ya está registrado.' });
+    } finally {
+      repositorio.buscarPorEmailOTelefono = original;
+    }
+  });
+});
+
 describe('disponibilidad (consulta previa al guardado)', () => {
   async function disponibilidad(parametros) {
     const res = await fetch(entorno.url() + '/api/personas/disponibilidad?' + new URLSearchParams(parametros));
@@ -329,6 +365,51 @@ describe('sincronización en tiempo real (SSE)', () => {
     }
   });
 
+  test('limita las conexiones simultáneas por IP y libera el lugar al cerrar', async () => {
+    const anterior = process.env.MAX_CONEXIONES_SSE_POR_IP;
+    await esperar(200); // que se terminen de cerrar las conexiones de pruebas anteriores
+    process.env.MAX_CONEXIONES_SSE_POR_IP = '2';
+    const abiertas = [];
+    try {
+      abiertas.push(await escuchar('tope-ip-uno'), await escuchar('tope-ip-dos'));
+      assert.ok(abiertas.every((c) => c.res.status === 200));
+
+      const rechazada = await fetch(entorno.url() + '/api/personas/eventos');
+      assert.equal(rechazada.status, 429);
+      assert.deepEqual(Object.keys((await rechazada.json()).errores), ['general']);
+
+      abiertas.shift().cerrar();
+      await esperar(200);
+      abiertas.push(await escuchar('tope-ip-tres'));
+      assert.equal(abiertas.at(-1).res.status, 200);
+    } finally {
+      for (const c of abiertas) c.cerrar();
+      process.env.MAX_CONEXIONES_SSE_POR_IP = anterior;
+      await esperar(200);
+    }
+  });
+
+  test('un X-Cliente-Id con formato inválido se ignora (el alta queda sin origen)', async () => {
+    // Se escucha el canal interno de eventos para ver con qué origen se avisó.
+    const eventos = require('../../src/eventos');
+    const origenes = [];
+    const anotar = ({ origen }) => origenes.push(origen);
+    eventos.on('persona-creada', anotar);
+    try {
+      for (const [i, id] of ['corto', 'con espacio 123', 'x'.repeat(65), 'pestana-valida-1'].entries()) {
+        const res = await fetch(entorno.url() + '/api/personas', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Cliente-Id': id },
+          body: JSON.stringify({ nombre: 'Ana Pérez', email: 'origen' + i + '@ejemplo.com' }),
+        });
+        assert.equal(res.status, 201, id);
+      }
+    } finally {
+      eventos.off('persona-creada', anotar);
+    }
+    assert.deepEqual(origenes, [null, null, null, 'pestana-valida-1']);
+  });
+
   test('un alta rechazada no genera aviso', async () => {
     const conexion = await escuchar();
     await crear({ nombre: '', email: 'mal' });
@@ -505,9 +586,25 @@ describe('errores y salud', () => {
     assert.equal(res.status, 413);
   });
 
-  test('ruta /api desconocida devuelve 404 en JSON', async () => {
+  test('ruta /api desconocida devuelve 404 en JSON con el formato de errores de siempre', async () => {
     const res = await fetch(entorno.url() + '/api/no-existe');
     assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { errores: { general: 'No encontrado.' } });
+  });
+
+  test('el listado tiene tope de consultas por minuto (429 con el formato de errores)', async () => {
+    const anterior = process.env.LIMITE_LISTADO_POR_MINUTO;
+    process.env.LIMITE_LISTADO_POR_MINUTO = '1';
+    try {
+      // Con tope 1, a lo sumo una de tres pasa (aunque justo se reinicie la ventana).
+      const respuestas = [await listar(), await listar(), await listar()];
+      const rechazada = respuestas.at(-1);
+      assert.equal(rechazada.status, 429);
+      assert.deepEqual(rechazada.cuerpo, { errores: { general: 'Demasiadas consultas seguidas. Esperá un minuto.' } });
+    } finally {
+      process.env.LIMITE_LISTADO_POR_MINUTO = anterior;
+    }
+    assert.equal((await listar()).status, 200);
   });
 
   test('/health responde ok con la base conectada', async () => {
@@ -526,5 +623,17 @@ describe('errores y salud', () => {
     const res = await fetch(entorno.url() + '/');
     assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
     assert.equal(res.headers.get('x-powered-by'), null);
+  });
+
+  test("la CSP solo permite estilos y fuentes propios (sin 'unsafe-inline' ni https:)", async () => {
+    const res = await fetch(entorno.url() + '/');
+    const directivas = Object.fromEntries(
+      res.headers.get('content-security-policy').split(';').map((d) => {
+        const [nombre, ...valores] = d.trim().split(/\s+/);
+        return [nombre, valores.join(' ')];
+      })
+    );
+    assert.equal(directivas['style-src'], "'self'");
+    assert.equal(directivas['font-src'], "'self' data:");
   });
 });

@@ -6,7 +6,7 @@ const manejar = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).
 
 // Cualquier ruta /api que no existe.
 function noEncontrado(req, res) {
-  res.status(404).json({ error: 'No encontrado.' });
+  res.status(404).json({ errores: { general: 'No encontrado.' } });
 }
 
 // Convierte cada error en una respuesta clara, sin exponer detalles internos.

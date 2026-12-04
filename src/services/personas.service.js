@@ -70,7 +70,11 @@ async function crear(datos, { origen = null } = {}) {
     // Dos altas simultáneas con el mismo dato pasan el control de arriba a la
     // vez: las frena el índice UNIQUE de la base.
     if (err && err.code === 'ER_DUP_ENTRY') {
-      const campo = String(err.sqlMessage || '').includes('telefono') ? 'telefono' : 'email';
+      // Se mira el nombre del índice (ver db/schema.sql), no el mensaje entero:
+      // el mensaje incluye el valor repetido, y un email como "telefono@x.com"
+      // confundiría la búsqueda.
+      // MySQL 8 lo nombra al final: "... for key 'personas.uq_personas_telefono'".
+      const campo = /for key '(?:\w+\.)?uq_personas_telefono'$/.test(String(err.sqlMessage || '')) ? 'telefono' : 'email';
       throw new ErrorValidacion({ [campo]: MENSAJES_DUPLICADO[campo] });
     }
     throw err;
@@ -87,7 +91,10 @@ async function crear(datos, { origen = null } = {}) {
 // sigue estando al guardar y en los índices UNIQUE de la base.
 async function verificarDisponibilidad({ email, telefono }) {
   const datos = {};
-  if (email !== undefined && !validarEmail(email).error) datos.email = validarEmail(email).valor;
+  if (email !== undefined) {
+    const resultado = validarEmail(email);
+    if (!resultado.error) datos.email = resultado.valor;
+  }
   if (telefono !== undefined && telefono !== '' && !validarTelefono(telefono).error) datos.telefono = telefono;
   if (!datos.email && !datos.telefono) return {};
   return buscarDuplicados({ email: datos.email || null, telefono: datos.telefono || null });

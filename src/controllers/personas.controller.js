@@ -2,6 +2,7 @@
 
 // Traduce HTTP a llamadas del service y su resultado a respuestas HTTP.
 const servicio = require('../services/personas.service');
+const { idCliente } = require('../cliente');
 
 async function listar(req, res) {
   const { q, page, desde, hasta } = req.query;
@@ -9,7 +10,7 @@ async function listar(req, res) {
 }
 
 async function crear(req, res) {
-  const persona = await servicio.crear(req.body, { origen: req.get('X-Cliente-Id') || null });
+  const persona = await servicio.crear(req.body, { origen: idCliente(req.get('X-Cliente-Id')) });
   res.status(201).json({ persona });
 }
 

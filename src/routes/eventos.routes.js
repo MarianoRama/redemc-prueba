@@ -16,15 +16,20 @@
 const express = require('express');
 const eventos = require('../eventos');
 const servicio = require('../services/personas.service');
+const { idCliente } = require('../cliente');
 
 const router = express.Router();
 
 const MAX_CONEXIONES = Number(process.env.MAX_CONEXIONES_SSE) || 200;
 const LATIDO_MS = 25 * 1000; // los proxies (como el de Railway) cortan conexiones inactivas
-const RE_CLIENTE = /^[A-Za-z0-9-]{8,64}$/;
 const RE_ID = /^\d{1,10}$/;
 
 let conexiones = 0;
+const conexionesPorIp = new Map(); // ip -> conexiones abiertas; se borra al llegar a 0
+
+// Tope por IP, además del global, para que un solo cliente no las ocupe todas.
+// Se lee en cada pedido para que las pruebas puedan bajarlo.
+const maxPorIp = () => Number(process.env.MAX_CONEXIONES_SSE_POR_IP) || 20;
 
 // Último id que ya tiene el navegador: la cabecera estándar de SSE o, si el
 // navegador tuvo que abrir una conexión nueva, el parámetro ?ultimo=.
@@ -42,10 +47,16 @@ router.get('/', async (req, res) => {
   if (conexiones >= MAX_CONEXIONES) {
     return res.status(503).json({ errores: { general: 'Demasiadas conexiones abiertas.' } });
   }
+  const ip = req.ip;
+  const deLaIp = conexionesPorIp.get(ip) || 0;
+  if (deLaIp >= maxPorIp()) {
+    return res.status(429).json({ errores: { general: 'Demasiadas conexiones abiertas desde tu red. Cerrá alguna pestaña y probá de nuevo.' } });
+  }
   conexiones++;
+  conexionesPorIp.set(ip, deLaIp + 1);
 
   // Identificador de esta pestaña, para no mandarle de vuelta sus propias altas.
-  const cliente = RE_CLIENTE.test(String(req.query.cliente || '')) ? req.query.cliente : null;
+  const cliente = idCliente(req.query.cliente);
   const ultimoId = ultimoIdRecibido(req);
 
   res.set({
@@ -78,6 +89,9 @@ router.get('/', async (req, res) => {
     clearInterval(latido);
     eventos.off('persona-creada', alCrear);
     conexiones--;
+    const restantes = (conexionesPorIp.get(ip) || 1) - 1;
+    if (restantes > 0) conexionesPorIp.set(ip, restantes);
+    else conexionesPorIp.delete(ip);
   });
 
   try {
