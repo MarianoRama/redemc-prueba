@@ -15,3 +15,7 @@ Thumbs.db
 # Editores
 .vscode/
 .idea/
+
+# Resultados de Playwright
+test-results/
+playwright-report/

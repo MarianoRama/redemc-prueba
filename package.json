@@ -12,7 +12,8 @@
     "dev": "node --watch server.js",
     "test": "node --test \"test/unit/**/*.test.js\"",
     "test:integracion": "node --env-file=.env.example --test --test-concurrency=1 \"test/integracion/**/*.test.js\"",
-    "test:todo": "npm test && npm run test:integracion"
+    "test:todo": "npm test && npm run test:integracion && npm run test:e2e",
+    "test:e2e": "playwright test"
   },
   "license": "MIT",
   "dependencies": {
@@ -21,5 +22,8 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "mysql2": "^3.26.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }
