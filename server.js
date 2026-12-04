@@ -38,8 +38,15 @@ function configuracionDb() {
   };
 }
 
+const db = configuracionDb();
+
 const pool = mysql.createPool({
-  ...configuracionDb(),
+  ...db,
+  // MySQL 8 autentica con caching_sha2_password: sin TLS necesita pedirle su
+  // clave pública al servidor, y mysql2 lo bloquea por defecto. Se permite solo
+  // dentro de la red privada de Railway (*.railway.internal), que no sale a
+  // internet y va cifrada entre servicios. Fuera de ahí sigue bloqueado.
+  allowPublicKeyRetrieval: db.host.endsWith('.railway.internal'),
   waitForConnections: true,
   connectionLimit: 10,
   charset: 'utf8mb4',
